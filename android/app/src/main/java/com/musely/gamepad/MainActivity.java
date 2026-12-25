@@ -15,7 +15,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity implements SensorEventListener {
@@ -160,8 +159,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 "timestamp", System.currentTimeMillis() / 1000.0));
     }
 
-    private JSONArray vector(float[] values) {
-        return new JSONArray().put(values[0]).put(values[1]).put(values[2]);
+    private JSONObject vector(float[] values) {
+        return UdpSender.json(
+                "x", values[0],
+                "y", values[1],
+                "z", values[2]);
     }
 
     @Override
