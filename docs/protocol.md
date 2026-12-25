@@ -1,0 +1,34 @@
+# Input protocol
+
+The initial transport is one JSON object per UDP datagram to port `38127`.
+Packets are intentionally small and disposable: a newer input state replaces
+an older one.
+
+## Hello
+
+```json
+{"type":"hello","device":"iphone","app_version":"0.1.0"}
+```
+
+## Button or control event
+
+```json
+{"type":"button","control":"a","value":1.0,"timestamp":1735160000.123}
+```
+
+`value` is normally `0` or `1`, but analog controls may use a value between
+`-1` and `1`.
+
+## Motion event
+
+```json
+{
+  "type":"motion",
+  "gyro":{"x":0.01,"y":-0.04,"z":0.12},
+  "accel":{"x":0.0,"y":0.1,"z":0.98},
+  "timestamp":1735160000.123
+}
+```
+
+The values use the phone's device motion coordinate system. Calibration and
+game-specific axis mapping will be added above this transport layer.
