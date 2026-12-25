@@ -1,6 +1,7 @@
 import CoreMotion
 import Foundation
 import GameController
+import Network
 
 final class InputController: ObservableObject {
     struct Vector {
@@ -16,15 +17,32 @@ final class InputController: ObservableObject {
     private let motionManager = CMMotionManager()
     private var bridgeHost = ""
     private var controller: GCController?
+    private var connection: NWConnection?
 
     func toggleConnection(host: String) {
         if isConnected {
             isConnected = false
+            connection?.cancel()
+            connection = nil
             status = "Not connected"
             return
         }
 
         bridgeHost = host
+        connection = NWConnection(
+            host: NWEndpoint.Host(host),
+            port: NWEndpoint.Port(rawValue: 38127)!,
+            using: .udp
+        )
+        connection?.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async {
+                if case .failed = state {
+                    self?.status = "Bridge connection failed"
+                    self?.isConnected = false
+                }
+            }
+        }
+        connection?.start(queue: .global(qos: .userInitiated))
         isConnected = true
         status = "Connected to \(host):38127"
         send(["type": "hello", "device": "iphone", "app_version": "0.1.0"])
@@ -89,8 +107,17 @@ final class InputController: ObservableObject {
     }
 
     private func send(_ packet: [String: Any]) {
-        guard isConnected, !bridgeHost.isEmpty else { return }
-        // UDP transport is added in the next implementation step.
-        _ = packet
+        guard isConnected, !bridgeHost.isEmpty,
+              JSONSerialization.isValidJSONObject(packet),
+              let data = try? JSONSerialization.data(withJSONObject: packet)
+        else { return }
+
+        connection?.send(content: data, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    self?.status = "Unable to send to bridge"
+                }
+            }
+        })
     }
 }

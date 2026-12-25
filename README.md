@@ -6,6 +6,7 @@ Ubuntu.
 ## Current direction
 
 - iPhone app: SwiftUI, Game Controller framework, and Core Motion.
+- Android app: Java, Android gamepad input, and device motion sensors.
 - Ubuntu bridge: receives low-latency controller and motion packets over the
   local network.
 - Future bridge integrations: Linux `uinput`, keyboard shortcuts, macros,
@@ -23,8 +24,10 @@ The Ubuntu bridge can be run now:
 python3 bridge/server.py
 ```
 
-The iOS source is under `ios/MuselyGamepad`. It requires Xcode on macOS to
-create, sign, and install the app on an iPhone.
+The Android source is under `android/app`. It can be built and sideloaded to
+the Nexus 6P once Android SDK and JDK 17 are installed. The iOS source is
+under `ios/MuselyGamepad`; it requires Xcode on macOS to create, sign, and
+install the app on an iPhone.
 
 ## Network
 

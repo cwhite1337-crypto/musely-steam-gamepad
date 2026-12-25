@@ -1,0 +1,60 @@
+package com.musely.gamepad;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONObject;
+import org.json.JSONException;
+
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+
+final class UdpSender {
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private DatagramSocket socket;
+    private InetAddress address;
+
+    void connect(String host) throws Exception {
+        address = InetAddress.getByName(host);
+        socket = new DatagramSocket();
+    }
+
+    void send(JSONObject packet) {
+        if (socket == null || address == null) {
+            return;
+        }
+
+        byte[] data = packet.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        new Thread(() -> {
+            try {
+                socket.send(new DatagramPacket(data, data.length, address, 38127));
+            } catch (Exception ignored) {
+                mainHandler.post(() -> {});
+            }
+        }).start();
+    }
+
+    static JSONObject json(Object... values) {
+        if (values.length % 2 != 0) {
+            throw new IllegalArgumentException("JSON values must be key/value pairs");
+        }
+        JSONObject packet = new JSONObject();
+        try {
+            for (int index = 0; index < values.length; index += 2) {
+                packet.put((String) values[index], values[index + 1]);
+            }
+        } catch (JSONException error) {
+            throw new IllegalStateException("Unable to create packet", error);
+        }
+        return packet;
+    }
+
+    void close() {
+        if (socket != null) {
+            socket.close();
+            socket = null;
+        }
+        address = null;
+    }
+}

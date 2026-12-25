@@ -1,0 +1,16 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.musely.gamepad"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.musely.gamepad"
+        minSdk 27
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+    }
+}
