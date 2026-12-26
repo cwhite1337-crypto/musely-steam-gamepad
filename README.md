@@ -8,9 +8,9 @@ dedicated screen beside their game. A phone, tablet, or Linux device can show
 notes, maps, guides, timers, Steam actions, captured game windows, and
 controller controls without covering the main game.
 
-The project is designed around the **GameSir G8 Galileo** and similar
-controllers, with phone motion sensors providing gyro input when the physical
-controller does not expose motion data to the operating system.
+The project is designed around the **GameSir G8 Galileo**, **Backbone One**,
+and similar portable controllers. Phone motion sensors provide gyro input when
+the physical controller does not expose motion data to the operating system.
 
 ## What we are building
 
@@ -48,6 +48,13 @@ phone, or iPhone as the companion display and controller.
 
 Connect the G8 to the phone. Buttons and analog sticks are forwarded to the
 Linux bridge, while the phone's gyroscope supplies motion data when available.
+
+### Backbone and other controllers
+
+Backbone One, Razer Kishi, 8BitDo, Xbox, PlayStation, Nintendo Switch Pro,
+Bluetooth, and USB controllers are supported through standard iOS and Android
+controller APIs when the operating system exposes them. The controller
+compatibility matrix is in [`docs/controllers.md`](docs/controllers.md).
 
 ## Architecture
 
@@ -186,7 +193,9 @@ Secondary-window behavior is documented in
 
 Steam second screen, Wii U GamePad for Steam, Steam Deck companion app,
 SteamOS second screen, phone gamepad for PC, GameSir G8 Galileo Steam,
-Android Steam controller, iOS Steam controller, gyro gamepad, Linux Steam
-controller, Ubuntu Steam companion, Steam overlay companion, Wayland window
-capture, PipeWire game capture, Steam remote play companion, Steam notes,
-Steam macros, Steam Input, and Steam living-room gaming.
+Backbone One Steam controller, Backbone gamepad, Razer Kishi Steam,
+8BitDo Steam controller, Android Steam controller, iOS Steam controller, gyro
+gamepad, Linux Steam controller, Ubuntu Steam companion, Steam overlay
+companion, Wayland window capture, PipeWire game capture, Steam remote play
+companion, Steam notes, Steam macros, Steam Input, and Steam living-room
+gaming.
