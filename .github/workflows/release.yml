@@ -68,10 +68,32 @@ jobs:
           name: musely-ios-source
           path: "*.zip"
 
+  decky:
+    name: Decky plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Decky frontend
+        working-directory: decky-plugin
+        run: |
+          npm exec --yes pnpm@9 -- install --ignore-scripts
+          npm exec --yes pnpm@9 -- build
+      - name: Package Decky plugin
+        run: |
+          chmod +x packaging/build-decky-plugin.sh
+          packaging/build-decky-plugin.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musely-decky-plugin
+          path: build/MuselyGamepad-Decky.zip
+
   release:
     name: Publish release assets
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [android, linux, ios-source]
+    needs: [android, linux, ios-source, decky]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

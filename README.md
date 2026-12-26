@@ -60,6 +60,10 @@ Use the Deck or SteamOS computer as the game host and a phone or tablet as the
 second screen. The same Linux bridge is intended to work with desktop Ubuntu,
 Steam Deck, and SteamOS living-room hardware.
 
+The optional Decky Loader integration is documented in
+[`docs/decky-plugin.md`](docs/decky-plugin.md). It starts the bridge with
+Steam/Decky and exposes pairing status through Quick Access.
+
 ### Ubuntu gaming PC
 
 Run the bridge and game on Ubuntu while using the Linux test client, Android
@@ -96,6 +100,8 @@ Mapping compatibility details and the planned SDL integration are in
 - **Bridge:** low-latency UDP input receiver and Linux integration layer.
 - **Capture service:** Wayland ScreenCast portal, PipeWire, and an MJPEG test
   stream for captured windows.
+- **Steam Deck plugin:** optional Decky Loader Quick Access controls for
+  starting the bridge, checking status, and pairing a companion device.
 - **Future integrations:** Linux `uinput`, Steam Input profiles, macros,
   performance data, screenshots, recording, and per-game automation.
 
@@ -110,6 +116,7 @@ Mapping compatibility details and the planned SDL integration are in
 | Android client | Source scaffold with controller, gyro, and capture display |
 | iOS client | SwiftUI source scaffold with controller, gyro, and UDP transport |
 | Per-game capture profiles | Profile storage started |
+| Decky Loader plugin | Quick Access bridge controls and pairing status |
 | Steam virtual controller/uinput | Planned |
 | Notes, profiles, macros, and Steam panels | Planned |
 

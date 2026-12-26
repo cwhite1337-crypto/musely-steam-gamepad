@@ -1,0 +1,11 @@
+{
+  "name": "Musely Gamepad",
+  "author": "Musely contributors",
+  "flags": ["debug"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["controller", "second-screen", "steam-deck"],
+    "description": "Start and monitor the Musely Wii U-style second-screen bridge.",
+    "image": "https://raw.githubusercontent.com/cwhite1337-crypto/musely-steam-gamepad/master/assets/branding/musely-logo.png"
+  }
+}

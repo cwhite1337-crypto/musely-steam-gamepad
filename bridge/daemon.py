@@ -109,6 +109,7 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 {
                     "name": self.config.name,
                     "version": "0.1.0",
+                    "pairing_code": self.store.code,
                     "udp_port": self.config.udp_port,
                     "http_port": self.config.http_port,
                     "pairing_required": self.config.require_pairing,

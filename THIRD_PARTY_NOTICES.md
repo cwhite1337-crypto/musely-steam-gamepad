@@ -25,3 +25,18 @@ database for future native Linux controller support:
 The database uses the zlib license. If mapping data is redistributed with
 Musely, its license notice must remain included and altered mapping files must
 be clearly marked.
+
+## VoidLink and Moonlight iOS
+
+Musely's planned Steam Deck Quick Access experience is inspired by VoidLink's
+customizable controller overlays, gesture-oriented controls, and stream-side
+toolbox UX. No VoidLink or Moonlight iOS source code is included in Musely.
+
+VoidLink is a GPLv3 fork of Moonlight iOS. The projects are credited here as
+design references only:
+
+- <https://github.com/waruhachi/VoidLink>
+- <https://github.com/moonlight-stream/moonlight-ios>
+
+Any future code copied from either project would require a separate license
+review and preservation of the applicable GPLv3 notices and source obligations.
