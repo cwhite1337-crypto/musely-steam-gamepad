@@ -230,6 +230,9 @@ downloads automatically:
 - **Linux:** x86_64 portable bundle with the bridge and GTK test client
 - **iOS:** source package for opening and signing with Xcode on macOS
 
+The complete file-by-file deployment guide is in
+[`docs/downloads.md`](docs/downloads.md).
+
 The Linux AppImage target is also available locally through
 `packaging/build-appimage.sh` when `appimagetool` is installed.
 
