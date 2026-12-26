@@ -234,6 +234,8 @@ expiration are planned before exposing the bridge outside the local network.
 Protocol details are documented in [`docs/protocol.md`](docs/protocol.md).
 Secondary-window behavior is documented in
 [`docs/secondary-display.md`](docs/secondary-display.md).
+Sunshine and Moonlight coexistence is documented in
+[`docs/remote-streaming.md`](docs/remote-streaming.md).
 
 ## Search terms
 

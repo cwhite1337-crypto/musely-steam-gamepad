@@ -23,6 +23,11 @@ When `zeroconf` is installed, the bridge advertises the mDNS service
 `_musely._tcp.local.`. Clients can discover the bridge without manually
 entering an IP address.
 
+The default Musely ports (`38127/udp`, `38128/tcp`, and `38129/tcp`) are
+independent of Sunshine/Moonlight's streaming ports, so both services can run
+on the same host. See [`remote-streaming.md`](remote-streaming.md) for capture
+selection and input-isolation guidance.
+
 ## Client flow
 
 1. Discover `_musely._tcp.local.` or enter the bridge IP manually.
