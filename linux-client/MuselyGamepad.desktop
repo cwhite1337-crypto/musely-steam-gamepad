@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Musely Gamepad
+Comment=Linux test client for the Musely Steam Gamepad
+Exec=musely-gamepad
+Icon=musely-gamepad
+Categories=Game;Utility;
+Terminal=false

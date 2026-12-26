@@ -7,6 +7,7 @@ Ubuntu.
 
 - iPhone app: SwiftUI, Game Controller framework, and Core Motion.
 - Android app: Java, Android gamepad input, and device motion sensors.
+- Linux test client: GTK desktop client for local input and capture testing.
 - Ubuntu bridge: receives low-latency controller and motion packets over the
   local network.
 - Future bridge integrations: Linux `uinput`, keyboard shortcuts, macros,
@@ -32,6 +33,16 @@ The Android source is under `android/app`. It can be built and sideloaded to
 the Nexus 6P once Android SDK and JDK 17 are installed. The iOS source is
 under `ios/MuselyGamepad`; it requires Xcode on macOS to create, sign, and
 install the app on an iPhone.
+
+The Linux test client is under `linux-client`. Run it with:
+
+```bash
+./linux-client/run.sh
+```
+
+Linux distribution uses **AppImage**, not APK. Build it with
+`packaging/build-appimage.sh` after installing `appimagetool` and the GTK
+runtime dependencies.
 
 ## Network
 
