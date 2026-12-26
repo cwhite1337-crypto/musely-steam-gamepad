@@ -1,23 +1,24 @@
 # Downloads and deployment
 
-The current release is [`v0.1.5`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/tag/v0.1.5).
+The current release is [`v0.1.6`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/tag/v0.1.6).
 The release page contains one download for each supported target.
 
 ## Choose a download
 
 | File | Use it on | What it contains |
 | --- | --- | --- |
-| [`MuselyGamepad-Linux-x86_64-v0.1.0.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.5/MuselyGamepad-Linux-x86_64-v0.1.0.tar.gz) | Ubuntu, SteamOS, Steam Deck desktop mode, x86_64 Linux | Bridge, GTK test client, capture service, protocol docs |
-| [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.5/MuselyGamepad-Decky.zip) | Steam Deck or SteamOS with Decky Loader | Quick Access plugin that starts the bridge with Steam |
-| [`app-debug.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.5/app-debug.apk) | Android 8.0+ phones and tablets | Android controller, gyro, pairing, and capture client |
-| [`MuselyGamepad-iOS-source-v0.1.5.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.5/MuselyGamepad-iOS-source-v0.1.5.zip) | macOS with Xcode | Unsigned iOS source for local device installation |
+| [`MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz) | Ubuntu, SteamOS, Steam Deck desktop mode, x86_64 Linux | Bridge, GTK test client, capture service, protocol docs |
+| [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-Decky.zip) | Steam Deck or SteamOS with Decky Loader | Quick Access plugin that starts the bridge with Steam |
+| [`app-debug.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/app-debug.apk) | Android 8.0+ phones and tablets | Android controller, gyro, pairing, and capture client |
+| [`MuselyGamepad-iOS-source-v0.1.6.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-iOS-source-v0.1.6.zip) | macOS with Xcode | Unsigned iOS source for local device installation |
+| [`MuselyBridge-Windows-x86_64-v0.1.6.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyBridge-Windows-x86_64-v0.1.6.exe) | Windows Steam host | Host-only bridge executable |
 
 ## Ubuntu or SteamOS host
 
 Download the Linux bundle on the computer running Steam:
 
 ```bash
-tar -xzf MuselyGamepad-Linux-x86_64-v0.1.0.tar.gz
+tar -xzf MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz
 cd MuselyGamepad-Linux-x86_64
 python3 bridge/server.py
 ```
@@ -37,6 +38,20 @@ The host needs Python 3, GTK 3/PyGObject, and the capture dependencies listed
 in `bridge/requirements.txt`. The Linux bundle is portable source/runtime
 packaging, not a fully self-contained binary.
 
+## Windows Steam host
+
+Download `MuselyBridge-Windows-x86_64-v0.1.6.exe` on the Windows computer
+running Steam and start it:
+
+```powershell
+.\MuselyBridge-Windows-x86_64-v0.1.6.exe
+```
+
+For Steam-session startup, create a shortcut in `shell:startup` or a Windows
+Task Scheduler task triggered at user logon. This executable hosts controller
+and gyro packets but does not yet provide Wayland/PipeWire secondary-window
+capture.
+
 ## Steam Deck Quick Access
 
 1. Install [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
@@ -48,6 +63,11 @@ packaging, not a fully self-contained binary.
 The plugin starts the Musely bridge when Decky loads with Steam, displays the
 pairing code, and stops only the bridge process it owns when unloaded. It does
 not install a systemd service and does not replace Sunshine or Moonlight.
+
+The plugin checks GitHub for newer Musely releases from Quick Access. Once
+published to a Decky plugin repository, Decky Loader can manage plugin
+updates. Steam itself has no supported cross-platform plugin API, so Musely
+does not modify Steam files or silently replace binaries.
 
 ## Android phone or tablet
 

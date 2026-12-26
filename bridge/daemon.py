@@ -30,6 +30,8 @@ except ImportError:  # pragma: no cover - optional during development
 CONFIG_DIR = Path.home() / ".config" / "musely-gamepad"
 PAIRING_FILE = CONFIG_DIR / "paired-devices.json"
 SERVICE_TYPE = "_musely._tcp.local."
+VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
+APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.6"
 
 
 class PairingStore:
@@ -108,7 +110,7 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 200,
                 {
                     "name": self.config.name,
-                    "version": "0.1.0",
+                    "version": APP_VERSION,
                     "pairing_code": self.store.code,
                     "udp_port": self.config.udp_port,
                     "http_port": self.config.http_port,
@@ -236,7 +238,7 @@ def advertise(config: BridgeConfig) -> tuple[Any, Any] | None:
         addresses=[socket.inet_aton(address)],
         port=config.http_port,
         properties={
-            "version": "0.1.0",
+            "version": APP_VERSION,
             "udp_port": str(config.udp_port),
             "pairing": "required" if config.require_pairing else "optional",
         },

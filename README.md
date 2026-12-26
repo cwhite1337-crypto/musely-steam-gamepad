@@ -102,6 +102,7 @@ Mapping compatibility details and the planned SDL integration are in
   stream for captured windows.
 - **Steam Deck plugin:** optional Decky Loader Quick Access controls for
   starting the bridge, checking status, and pairing a companion device.
+- **Windows host:** portable bridge executable for Steam on Windows.
 - **Future integrations:** Linux `uinput`, Steam Input profiles, macros,
   performance data, screenshots, recording, and per-game automation.
 
@@ -117,6 +118,7 @@ Mapping compatibility details and the planned SDL integration are in
 | iOS client | SwiftUI source scaffold with controller, gyro, and UDP transport |
 | Per-game capture profiles | Profile storage started |
 | Decky Loader plugin | Quick Access bridge controls and pairing status |
+| Windows bridge executable | Automated release build; host-only bridge |
 | Steam virtual controller/uinput | Planned |
 | Notes, profiles, macros, and Steam panels | Planned |
 
@@ -228,6 +230,8 @@ downloads automatically:
 
 - **Android:** debug APK for sideloading on compatible Android devices
 - **Linux:** x86_64 portable bundle with the bridge and GTK test client
+- **Steam Deck:** Decky Loader plugin for Quick Access bridge hosting
+- **Windows:** portable bridge executable for Windows Steam hosts
 - **iOS:** source package for opening and signing with Xcode on macOS
 
 The complete file-by-file deployment guide is in

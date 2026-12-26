@@ -8,12 +8,15 @@ import urllib.request
 from pathlib import Path
 
 import decky
+from update_checker import check_latest
 
 
 class Plugin:
     def __init__(self) -> None:
         self.bridge: subprocess.Popen[str] | None = None
         self.bridge_root = Path(__file__).resolve().parent / "bridge"
+        version_file = Path(__file__).resolve().parent / "VERSION"
+        self.version = version_file.read_text().strip() if version_file.exists() else "0.1.6"
 
     async def _main(self) -> None:
         decky.logger.info("Musely Gamepad plugin loaded")
@@ -72,3 +75,9 @@ class Plugin:
             if process_running:
                 return {"running": True, "starting": True, "error": str(error)}
             return {"running": False, "error": str(error)}
+
+    async def check_update(self) -> dict[str, object]:
+        try:
+            return await asyncio.to_thread(check_latest, self.version)
+        except (OSError, ValueError, TypeError) as error:
+            return {"current_version": self.version, "error": str(error)}

@@ -8,6 +8,7 @@ It adds a Quick Access panel that can:
 - show the current pairing code;
 - report bridge startup errors and service ports; and
 - restart the bridge without touching Sunshine or Moonlight.
+- check GitHub for a newer Musely release.
 
 The plugin is intentionally a host-control layer. Sunshine remains responsible
 for the game stream, Moonlight remains responsible for the remote-streaming
@@ -36,6 +37,11 @@ The resulting ZIP can be installed through Decky Loader's manual plugin
 installation flow. The packaging script copies the same bridge implementation
 used by the standalone Linux client, avoiding a second controller or gyro
 implementation.
+
+Decky Loader is the supported update path for a published plugin. The plugin
+also performs a read-only GitHub release check. Steam does not expose an
+official cross-platform plugin API, so Musely never edits Steam's installation
+or performs an unsafe binary replacement inside Steam.
 
 The Quick Access design is inspired by VoidLink's customizable overlay and
 toolbox experience. Musely does not copy VoidLink or Moonlight iOS source code;

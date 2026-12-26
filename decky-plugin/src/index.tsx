@@ -16,12 +16,22 @@ type BridgeStatus = {
   http_port?: number;
 };
 
+type UpdateStatus = {
+  current_version?: string;
+  latest_version?: string;
+  update_available?: boolean;
+  release_url?: string;
+  error?: string;
+};
+
 const startBridge = callable<[], BridgeStatus>("start_bridge");
 const stopBridge = callable<[], BridgeStatus>("stop_bridge");
 const getStatus = callable<[], BridgeStatus>("status");
+const checkUpdate = callable<[], UpdateStatus>("check_update");
 
 function Content() {
   const [status, setStatus] = useState<BridgeStatus>({ running: false });
+  const [update, setUpdate] = useState<UpdateStatus>();
 
   const refresh = async () => setStatus(await getStatus());
 
@@ -46,6 +56,14 @@ function Content() {
           {status.starting ? "Starting..." : `Pairing code: ${status.pairing_code ?? "not running"}`}
         </ButtonItem>
       </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={async () => setUpdate(await checkUpdate())}>
+          {update?.update_available
+            ? `Update available: ${update.latest_version}`
+            : "Check for updates"}
+        </ButtonItem>
+      </PanelSectionRow>
+      {update?.release_url && <PanelSectionRow><div>{update.release_url}</div></PanelSectionRow>}
       {status.error && (
         <PanelSectionRow>
           <div>{status.error}</div>

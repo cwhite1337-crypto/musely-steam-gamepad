@@ -7,3 +7,4 @@ DerivedData/
 decky-plugin/node_modules/
 decky-plugin/dist/
 decky-plugin/pnpm-lock.yaml
+dist/
