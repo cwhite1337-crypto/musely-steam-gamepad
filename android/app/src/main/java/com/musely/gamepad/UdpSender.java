@@ -14,6 +14,7 @@ final class UdpSender {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private DatagramSocket socket;
     private InetAddress address;
+    private String token = "";
 
     void connect(String host) throws Exception {
         address = InetAddress.getByName(host);
@@ -23,6 +24,13 @@ final class UdpSender {
     void send(JSONObject packet) {
         if (socket == null || address == null) {
             return;
+        }
+        if (!token.isEmpty()) {
+            try {
+                packet.put("token", token);
+            } catch (JSONException error) {
+                return;
+            }
         }
 
         byte[] data = packet.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -56,5 +64,9 @@ final class UdpSender {
             socket = null;
         }
         address = null;
+    }
+
+    void setToken(String value) {
+        token = value == null ? "" : value;
     }
 }

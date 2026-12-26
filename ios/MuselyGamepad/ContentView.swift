@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var input = InputController()
     @State private var host = ""
+    @State private var pairCode = ""
 
     var body: some View {
         NavigationStack {
@@ -10,6 +11,13 @@ struct ContentView: View {
                 Section("Ubuntu bridge") {
                     TextField("Bridge IP address", text: $host)
                         .keyboardType(.decimalPad)
+
+                    TextField("Six-digit pairing code", text: $pairCode)
+                        .keyboardType(.numberPad)
+
+                    Button("Pair with bridge") {
+                        input.pair(host: host, code: pairCode)
+                    }
 
                     Button(input.isConnected ? "Disconnect" : "Connect") {
                         input.toggleConnection(host: host)

@@ -124,6 +124,9 @@ python3 bridge/server.py
 
 The bridge listens for JSON controller packets on UDP port `38127`.
 
+Before connecting a client, enter the six-digit pairing code printed by the
+bridge. The Linux client stores its device token locally after pairing.
+
 ### 2. Start the Linux client
 
 In another terminal:
@@ -199,12 +202,34 @@ The script creates an AppDir and uses `appimagetool` when it is installed.
 The current test client also expects the GTK/Python runtime and GStreamer
 capture dependencies to be available on the host.
 
+## Release 0.1 pairing
+
+Release 0.1 adds local-network discovery and pairing. The bridge exposes HTTP
+pairing on port `38129`, controller packets on UDP `38127`, and window capture
+on HTTP `38128`. When `zeroconf` is installed, clients can discover the bridge
+as `_musely._tcp.local.` instead of requiring a manually entered IP address.
+
+See [`docs/pairing.md`](docs/pairing.md) for the pairing API, device-token
+flow, and security model.
+
+## Release packages
+
+Release tags use the `v0.1.0` format. GitHub Actions publishes the available
+downloads automatically:
+
+- **Android:** debug APK for sideloading on compatible Android devices
+- **Linux:** x86_64 portable bundle with the bridge and GTK test client
+- **iOS:** source package for opening and signing with Xcode on macOS
+
+The Linux AppImage target is also available locally through
+`packaging/build-appimage.sh` when `appimagetool` is installed.
+
 ## Network and security
 
-The first protocol uses JSON over UDP on port `38127`, with capture video on
-HTTP port `38128`. Keep testing on a trusted local network. Authentication,
-pairing, encryption, and permission controls are required before exposing the
-bridge outside the local network.
+The release 0.1 protocol uses JSON over paired UDP on port `38127`, pairing and
+discovery on HTTP port `38129`, and capture video on HTTP port `38128`. Keep
+testing on a trusted local network. Encryption, device removal, and code
+expiration are planned before exposing the bridge outside the local network.
 
 Protocol details are documented in [`docs/protocol.md`](docs/protocol.md).
 Secondary-window behavior is documented in

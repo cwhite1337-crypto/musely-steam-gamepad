@@ -2,6 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+version="$(cat "$root/VERSION")"
 appdir="$root/build/MuselyGamepad.AppDir"
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
@@ -26,4 +27,4 @@ if ! command -v appimagetool >/dev/null 2>&1; then
   exit 1
 fi
 
-appimagetool "$appdir" "$root/build/MuselyGamepad-x86_64.AppImage"
+appimagetool "$appdir" "$root/build/MuselyGamepad-x86_64-v${version}.AppImage"

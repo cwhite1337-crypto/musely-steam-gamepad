@@ -4,6 +4,13 @@ The initial transport is one JSON object per UDP datagram to port `38127`.
 Packets are intentionally small and disposable: a newer input state replaces
 an older one.
 
+Every packet must include the device token returned by the HTTP pairing
+endpoint in release 0.1:
+
+```json
+{"type":"hello","device":"iphone","token":"device-token","app_version":"0.1.0"}
+```
+
 ## Hello
 
 ```json

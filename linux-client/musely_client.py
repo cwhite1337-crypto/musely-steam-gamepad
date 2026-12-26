@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import pathlib
 import socket
 import threading
 import urllib.request
@@ -20,6 +21,8 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 BRIDGE_PORT = 38127
 CAPTURE_PORT = 38128
+PAIRING_PORT = 38129
+TOKEN_FILE = pathlib.Path.home() / ".config" / "musely-gamepad" / "linux-client.json"
 
 
 @dataclass
@@ -32,11 +35,17 @@ class UdpClient:
     def __init__(self) -> None:
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.host = "127.0.0.1"
+        self.token = ""
 
     def set_host(self, host: str) -> None:
         self.host = host
 
+    def set_token(self, token: str) -> None:
+        self.token = token
+
     def send(self, packet: dict[str, object]) -> None:
+        if self.token:
+            packet = {**packet, "token": self.token}
         data = json.dumps(packet, separators=(",", ":")).encode("utf-8")
         self.socket.sendto(data, (self.host, BRIDGE_PORT))
 
@@ -104,6 +113,7 @@ class MuselyWindow(Gtk.Window):
         self.set_default_size(960, 640)
         self.state = ClientState()
         self.udp = UdpClient()
+        self._load_token()
         self.capture_reader: MjpegReader | None = None
         self.set_events(Gdk.EventMask.KEY_PRESS_MASK | Gdk.EventMask.KEY_RELEASE_MASK)
         self.connect("key-press-event", self.on_key, True)
@@ -122,6 +132,14 @@ class MuselyWindow(Gtk.Window):
         self.connect_button = Gtk.Button(label="Connect")
         self.connect_button.connect("clicked", self.toggle_connection)
         controls.pack_start(self.connect_button, False, False, 0)
+        controls.pack_start(Gtk.Label(label="Pair code"), False, False, 0)
+        self.pair_code = Gtk.Entry()
+        self.pair_code.set_placeholder_text("6 digits")
+        self.pair_code.set_width_chars(8)
+        controls.pack_start(self.pair_code, False, False, 0)
+        pair_button = Gtk.Button(label="Pair")
+        pair_button.connect("clicked", self.pair)
+        controls.pack_start(pair_button, False, False, 0)
         self.status = Gtk.Label(label="Not connected")
         controls.pack_start(self.status, True, True, 0)
 
@@ -139,6 +157,51 @@ class MuselyWindow(Gtk.Window):
         root.pack_start(hint, False, False, 0)
         self.show_all()
 
+    def _load_token(self) -> None:
+        try:
+            settings = json.loads(TOKEN_FILE.read_text())
+            self.udp.set_token(str(settings.get("token", "")))
+        except (OSError, json.JSONDecodeError, TypeError):
+            return
+
+    def pair(self, _button: Gtk.Button) -> None:
+        host = self.host.get_text().strip()
+        code = self.pair_code.get_text().strip()
+        if not host or len(code) != 6 or not code.isdigit():
+            self.status.set_text("Enter the bridge IP and six-digit code")
+            return
+        self.status.set_text("Pairing...")
+        threading.Thread(
+            target=self._pair_request,
+            args=(host, code),
+            name="pairing-request",
+            daemon=True,
+        ).start()
+
+    def _pair_request(self, host: str, code: str) -> None:
+        try:
+            body = json.dumps({"device": "linux-client", "code": code}).encode()
+            request = urllib.request.Request(
+                f"http://{host}:{PAIRING_PORT}/api/pair",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=5) as response:
+                result = json.loads(response.read())
+            token = str(result["token"])
+            TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+            TOKEN_FILE.write_text(json.dumps({"token": token}, indent=2))
+            GLib.idle_add(self._pair_succeeded, host, token)
+        except Exception as error:
+            GLib.idle_add(self.status.set_text, f"Pairing failed: {error}")
+
+    def _pair_succeeded(self, host: str, token: str) -> bool:
+        self.udp.set_host(host)
+        self.udp.set_token(token)
+        self.status.set_text("Paired. Ready to connect.")
+        return False
+
     def toggle_connection(self, _button: Gtk.Button) -> None:
         if self.state.connected:
             self.state.connected = False
@@ -151,6 +214,9 @@ class MuselyWindow(Gtk.Window):
         host = self.host.get_text().strip()
         if not host:
             self.status.set_text("Enter a bridge IP address")
+            return
+        if not self.udp.token:
+            self.status.set_text("Pair with the bridge first")
             return
         self.udp.set_host(host)
         self.state.host = host

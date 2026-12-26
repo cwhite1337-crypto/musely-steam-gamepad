@@ -18,6 +18,41 @@ final class InputController: ObservableObject {
     private var bridgeHost = ""
     private var controller: GCController?
     private var connection: NWConnection?
+    private var token = UserDefaults.standard.string(forKey: "bridge_token") ?? ""
+
+    func pair(host: String, code: String) {
+        guard let url = URL(string: "http://\(host):38129/api/pair") else {
+            status = "Invalid bridge address"
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "device": "ios",
+            "code": code
+        ])
+        status = "Pairing..."
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                if let error {
+                    self.status = "Pairing failed: \(error.localizedDescription)"
+                    return
+                }
+                guard let data,
+                      let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let token = response["token"] as? String
+                else {
+                    self.status = "Pairing failed"
+                    return
+                }
+                self.token = token
+                UserDefaults.standard.set(token, forKey: "bridge_token")
+                self.status = "Paired with bridge"
+            }
+        }.resume()
+    }
 
     func toggleConnection(host: String) {
         if isConnected {
@@ -28,6 +63,10 @@ final class InputController: ObservableObject {
             return
         }
 
+        guard !token.isEmpty else {
+            status = "Pair with the bridge first"
+            return
+        }
         bridgeHost = host
         connection = NWConnection(
             host: NWEndpoint.Host(host),
@@ -108,8 +147,11 @@ final class InputController: ObservableObject {
 
     private func send(_ packet: [String: Any]) {
         guard isConnected, !bridgeHost.isEmpty,
-              JSONSerialization.isValidJSONObject(packet),
-              let data = try? JSONSerialization.data(withJSONObject: packet)
+              JSONSerialization.isValidJSONObject(packet)
+        else { return }
+        var authenticatedPacket = packet
+        authenticatedPacket["token"] = token
+        guard let data = try? JSONSerialization.data(withJSONObject: authenticatedPacket)
         else { return }
 
         connection?.send(content: data, completion: .contentProcessed { [weak self] error in

@@ -17,6 +17,12 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 public final class MainActivity extends Activity implements SensorEventListener {
     private final UdpSender sender = new UdpSender();
     private SensorManager sensors;
@@ -49,6 +55,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
         host.setSingleLine(true);
         layout.addView(host);
 
+        EditText pairCode = new EditText(this);
+        pairCode.setHint("Six-digit pairing code");
+        pairCode.setSingleLine(true);
+        layout.addView(pairCode);
+
+        Button pair = new Button(this);
+        pair.setText("Pair with bridge");
+        pair.setOnClickListener(view -> pairWithBridge(pairCode.getText().toString().trim()));
+        layout.addView(pair);
+
         Button connect = new Button(this);
         connect.setText("Connect");
         connect.setOnClickListener(view -> toggleConnection(connect));
@@ -71,7 +87,47 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         layout.setFocusableInTouchMode(true);
         layout.requestFocus();
+        String savedToken = getPreferences(MODE_PRIVATE).getString("bridge_token", "");
+        sender.setToken(savedToken);
         return layout;
+    }
+
+    private void pairWithBridge(String code) {
+        String bridgeHost = host.getText().toString().trim();
+        if (bridgeHost.isEmpty() || code.length() != 6) {
+            status.setText("Enter the bridge IP and six-digit code");
+            return;
+        }
+        status.setText("Pairing...");
+        new Thread(() -> {
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(
+                        "http://" + bridgeHost + ":38129/api/pair").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                byte[] body = UdpSender.json(
+                        "device", "android",
+                        "code", code).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body);
+                }
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(connection.getInputStream()))) {
+                    String response = reader.readLine();
+                    String token = new JSONObject(response).getString("token");
+                    getPreferences(MODE_PRIVATE).edit()
+                            .putString("bridge_token", token)
+                            .apply();
+                    runOnUiThread(() -> {
+                        sender.setToken(token);
+                        status.setText("Paired with bridge");
+                    });
+                }
+            } catch (Exception error) {
+                runOnUiThread(() -> status.setText("Pairing failed: " + error.getMessage()));
+            }
+        }).start();
     }
 
     private void toggleConnection(Button button) {
@@ -86,6 +142,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
 
         try {
+            if (senderTokenMissing()) {
+                status.setText("Pair with the bridge first");
+                return;
+            }
             sender.connect(host.getText().toString().trim());
             connected = true;
             sender.send(UdpSender.json(
@@ -101,6 +161,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         } catch (Exception error) {
             status.setText("Unable to connect: " + error.getMessage());
         }
+    }
+
+    private boolean senderTokenMissing() {
+        return getPreferences(MODE_PRIVATE).getString("bridge_token", "").isEmpty();
     }
 
     @Override
