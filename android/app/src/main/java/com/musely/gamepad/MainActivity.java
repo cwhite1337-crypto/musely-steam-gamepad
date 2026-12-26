@@ -23,6 +23,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private Sensor gyroscope;
     private TextView status;
     private EditText host;
+    private MjpegView capture;
     private boolean connected;
 
     @Override
@@ -61,6 +62,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
         hint.setText("Connect the G8, then use its buttons and sticks. Phone gyro data is sent automatically.");
         layout.addView(hint);
 
+        capture = new MjpegView(this, null);
+        capture.setMinimumHeight(360);
+        layout.addView(capture, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1.0f));
+
         layout.setFocusableInTouchMode(true);
         layout.requestFocus();
         return layout;
@@ -71,6 +79,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             connected = false;
             sender.close();
             sensors.unregisterListener(this);
+            capture.stop();
             button.setText("Connect");
             status.setText("Not connected");
             return;
@@ -86,6 +95,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (gyroscope != null) {
                 sensors.registerListener(this, gyroscope, SensorManager.SENSOR_DELAY_GAME);
             }
+            capture.start("http://" + host.getText().toString().trim() + ":38128/capture.mjpg");
             button.setText("Disconnect");
             status.setText("Connected to " + host.getText().toString().trim() + ":38127");
         } catch (Exception error) {

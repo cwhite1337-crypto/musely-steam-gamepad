@@ -25,9 +25,10 @@ bridge must not silently capture unrelated windows.
 - Hyprland: use its portal backend for the selection flow and compositor
   metadata for matching.
 
-The first implementation will stream the captured window as H.264 or another
-codec supported by the client. Input remains separate from video so controller
-events do not wait behind video frames.
+The first implementation exposes a low-latency MJPEG stream for simple client
+integration. Input remains separate from video so controller events do not
+wait behind video frames. A hardware-encoded H.264 path can replace MJPEG
+after the end-to-end behavior is proven.
 
 ## Not generic
 
