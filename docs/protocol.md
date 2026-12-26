@@ -32,3 +32,24 @@ an older one.
 
 The values use the phone's device motion coordinate system. Calibration and
 game-specific axis mapping will be added above this transport layer.
+
+## Capture profile
+
+Capture settings are owned by the Ubuntu bridge and associated with a Steam
+game. The client can request the current capture state:
+
+```json
+{"type":"capture_state","game_id":"steam:123456","enabled":true}
+```
+
+The bridge reports a matching window:
+
+```json
+{
+  "type":"capture_target",
+  "game_id":"steam:123456",
+  "window_id":"hypr:0x1234",
+  "title":"Map",
+  "state":"available"
+}
+```

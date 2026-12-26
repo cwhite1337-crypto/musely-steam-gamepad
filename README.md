@@ -10,11 +10,15 @@ Ubuntu.
 - Ubuntu bridge: receives low-latency controller and motion packets over the
   local network.
 - Future bridge integrations: Linux `uinput`, keyboard shortcuts, macros,
-  per-game profiles, notes, timers, and Steam actions.
+  per-game profiles, notes, timers, Steam actions, and Wayland window capture.
 
 The G8 Galileo supplies the physical buttons and sticks. The iPhone's motion
 sensors are the initial gyro source because the controller may not expose its
 own motion profile to iOS.
+
+The secondary display will first capture actual desktop windows per game using
+the Wayland ScreenCast portal and PipeWire. Game-rendered maps or inventories
+will require a later region-capture mode or game-specific integration.
 
 ## Development
 
