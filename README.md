@@ -1,12 +1,33 @@
-# Musely Steam Gamepad
+<div align="center">
+  <img src="assets/branding/musely-logo.png" alt="Musely Steam Gamepad logo" width="180">
+  <h1>Musely Steam Gamepad</h1>
+  <p><strong>Your game. Your second screen. More control.</strong></p>
+  <p>
+    A Wii U-style companion display and controller experience for Steam,
+    Steam Deck, SteamOS, Ubuntu, Android, and iOS.
+  </p>
+  <p>
+    <a href="#quick-test-on-linux">Test on Linux</a> ·
+    <a href="#android-testing">Android</a> ·
+    <a href="#ios-testing">iOS</a> ·
+    <a href="docs/controllers.md">Controllers</a>
+  </p>
+</div>
 
-> A Wii U-style second screen, companion controller, and game utility panel
-> for Steam, Steam Deck, SteamOS, Ubuntu, Android, and iOS.
+<img src="assets/branding/musely-hero.png" alt="A living-room gaming setup with a large game display and a companion second screen showing a map, notes, and controls">
 
 Musely Steam Gamepad is an open-source companion app for people who want a
 dedicated screen beside their game. A phone, tablet, or Linux device can show
 notes, maps, guides, timers, Steam actions, captured game windows, and
 controller controls without covering the main game.
+
+## Why Musely?
+
+Steam is excellent at putting the game on the screen. Musely is for everything
+you want beside it: a quest note, a map, a build planner, a captured popup, a
+timer, a controller profile, or a quick Steam action. It is inspired by the
+Wii U GamePad's second-screen design, but built for the open Steam ecosystem
+and modern Linux gaming.
 
 The project is designed around the **GameSir G8 Galileo**, **Backbone One**,
 and similar portable controllers. Phone motion sensors provide gyro input when
