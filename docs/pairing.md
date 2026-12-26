@@ -58,3 +58,7 @@ Pairing is intended for a trusted home LAN in release 0.1. The bridge does not
 expose itself to the public internet. Future releases should add encrypted
 transport, device removal, code expiration, and a confirmation prompt on the
 bridge.
+
+The bridge intentionally does not log individual controller or gyro packets.
+Use `python3 bridge/server.py --verbose` only when a rate-limited packet count
+is needed for diagnostics, especially while Sunshine is streaming.

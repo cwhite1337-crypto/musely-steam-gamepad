@@ -31,6 +31,11 @@ Musely's MJPEG stream is sent directly to the companion client; it is not
 added to or re-encoded into the Sunshine stream. Closing Musely or losing its
 capture connection does not stop the Moonlight game stream.
 
+The bridge does not print individual controller or gyro packets. This avoids
+high-rate input traffic creating unnecessary terminal I/O or CPU contention
+with Sunshine's encoder. `--verbose` is available for a once-per-second packet
+rate when diagnosing input, but it remains rate-limited.
+
 ## Input behavior
 
 Release 0.1 sends paired controller and gyro packets to the Musely bridge. It

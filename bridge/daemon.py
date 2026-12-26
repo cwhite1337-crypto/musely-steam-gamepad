@@ -77,6 +77,7 @@ class BridgeConfig:
     http_port: int
     name: str
     require_pairing: bool
+    verbose: bool
 
 
 class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
@@ -154,6 +155,8 @@ class PacketProtocol(asyncio.DatagramProtocol):
         self.store = store
         self.config = config
         self.transport: asyncio.DatagramTransport | None = None
+        self._packet_count = 0
+        self._last_report = time.monotonic()
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
@@ -170,7 +173,16 @@ class PacketProtocol(asyncio.DatagramProtocol):
         if self.config.require_pairing and not self.store.verify(packet.get("token")):
             return
         packet.pop("token", None)
-        print(f"{addr[0]}:{addr[1]} {json.dumps(packet, separators=(',', ':'))}")
+        self._packet_count += 1
+        if self.config.verbose:
+            now = time.monotonic()
+            if now - self._last_report >= 1.0:
+                print(
+                    f"Received {self._packet_count} packets in the last second",
+                    flush=True,
+                )
+                self._packet_count = 0
+                self._last_report = now
 
     def error_received(self, exc: Exception) -> None:
         print(f"UDP receive error: {exc}")
@@ -243,6 +255,11 @@ def parse_args() -> BridgeConfig:
     parser.add_argument("--http-port", type=int, default=38129)
     parser.add_argument("--name", default=socket.gethostname())
     parser.add_argument("--allow-unpaired", action="store_true")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print a once-per-second packet rate (never individual input packets)",
+    )
     args = parser.parse_args()
     return BridgeConfig(
         host=args.host,
@@ -250,6 +267,7 @@ def parse_args() -> BridgeConfig:
         http_port=args.http_port,
         name=args.name,
         require_pairing=not args.allow_unpaired,
+        verbose=args.verbose,
     )
 
 
