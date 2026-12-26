@@ -37,8 +37,11 @@ endpoint in release 0.1:
 }
 ```
 
-The values use the phone's device motion coordinate system. Calibration and
-game-specific axis mapping will be added above this transport layer.
+The values use the phone's device motion coordinate system. The bridge now
+normalizes controller aliases, applies an initial analog deadzone, and fuses
+gyro plus accelerometer data into a stable orientation. The fusion approach
+is adapted independently from Cemu's MPL-2.0 motion-fusion implementation;
+see [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 ## Capture profile
 

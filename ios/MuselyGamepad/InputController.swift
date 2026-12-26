@@ -111,9 +111,9 @@ final class InputController: ObservableObject {
                     "z": motion.rotationRate.z
                 ],
                 "accel": [
-                    "x": motion.userAcceleration.x,
-                    "y": motion.userAcceleration.y,
-                    "z": motion.userAcceleration.z
+                    "x": motion.gravity.x,
+                    "y": motion.gravity.y,
+                    "z": motion.gravity.z
                 ],
                 "timestamp": Date().timeIntervalSince1970
             ])

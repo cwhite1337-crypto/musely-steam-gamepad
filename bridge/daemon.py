@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from input_mapping import ControllerState, Vector3
+
 try:
     from zeroconf import ServiceInfo, Zeroconf
 except ImportError:  # pragma: no cover - optional during development
@@ -157,6 +159,7 @@ class PacketProtocol(asyncio.DatagramProtocol):
         self.transport: asyncio.DatagramTransport | None = None
         self._packet_count = 0
         self._last_report = time.monotonic()
+        self._states: dict[str, ControllerState] = {}
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
@@ -170,9 +173,35 @@ class PacketProtocol(asyncio.DatagramProtocol):
             return
         if not isinstance(packet, dict) or not isinstance(packet.get("type"), str):
             return
-        if self.config.require_pairing and not self.store.verify(packet.get("token")):
+        token = packet.get("token")
+        if self.config.require_pairing and not self.store.verify(token):
             return
-        packet.pop("token", None)
+        state_key = hashlib.sha256(str(token or addr).encode()).hexdigest()
+        state = self._states.setdefault(state_key, ControllerState())
+        try:
+            if packet["type"] == "button":
+                control = packet.get("control")
+                if isinstance(control, str):
+                    state.update_button(control, float(packet.get("value", 0.0)))
+            elif packet["type"] == "motion":
+                gyro = packet.get("gyro", {})
+                accel = packet.get("accel", {})
+                if isinstance(gyro, dict) and isinstance(accel, dict):
+                    state.update_motion(
+                        Vector3(
+                            float(gyro.get("x", 0.0)),
+                            float(gyro.get("y", 0.0)),
+                            float(gyro.get("z", 0.0)),
+                        ),
+                        Vector3(
+                            float(accel.get("x", 0.0)),
+                            float(accel.get("y", 0.0)),
+                            float(accel.get("z", 0.0)),
+                        ),
+                        float(packet.get("timestamp", time.monotonic())),
+                    )
+        except (TypeError, ValueError):
+            return
         self._packet_count += 1
         if self.config.verbose:
             now = time.monotonic()

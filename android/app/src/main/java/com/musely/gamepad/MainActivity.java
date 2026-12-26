@@ -27,6 +27,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private final UdpSender sender = new UdpSender();
     private SensorManager sensors;
     private Sensor gyroscope;
+    private Sensor accelerometer;
+    private final float[] latestGyro = new float[3];
+    private final float[] latestAccel = new float[] {0.0f, 0.0f, 9.81f};
     private TextView status;
     private EditText host;
     private MjpegView capture;
@@ -38,6 +41,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         setContentView(createLayout());
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         gyroscope = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        accelerometer = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
     }
 
     private View createLayout() {
@@ -155,6 +159,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (gyroscope != null) {
                 sensors.registerListener(this, gyroscope, SensorManager.SENSOR_DELAY_GAME);
             }
+            if (accelerometer != null) {
+                sensors.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
+            }
             capture.start("http://" + host.getText().toString().trim() + ":38128/capture.mjpg");
             button.setText("Disconnect");
             status.setText("Connected to " + host.getText().toString().trim() + ":38127");
@@ -224,12 +231,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     @Override
     public void onSensorChanged(SensorEvent event) {
+        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            System.arraycopy(event.values, 0, latestAccel, 0, 3);
+            return;
+        }
         if (!connected || event.sensor.getType() != Sensor.TYPE_GYROSCOPE) {
             return;
         }
+        System.arraycopy(event.values, 0, latestGyro, 0, 3);
         sender.send(UdpSender.json(
                 "type", "motion",
-                "gyro", vector(event.values),
+                "gyro", vector(latestGyro),
+                "accel", vector(latestAccel),
                 "timestamp", System.currentTimeMillis() / 1000.0));
     }
 

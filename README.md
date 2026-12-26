@@ -76,6 +76,8 @@ Backbone One, Razer Kishi, 8BitDo, Xbox, PlayStation, Nintendo Switch Pro,
 Bluetooth, and USB controllers are supported through standard iOS and Android
 controller APIs when the operating system exposes them. The controller
 compatibility matrix is in [`docs/controllers.md`](docs/controllers.md).
+Mapping compatibility details and the planned SDL integration are in
+[`docs/controller-mappings.md`](docs/controller-mappings.md).
 
 ## Architecture
 
