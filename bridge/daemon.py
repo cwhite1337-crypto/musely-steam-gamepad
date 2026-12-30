@@ -262,19 +262,29 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 self._last_report = now
 
     def _run_action(self, action: Any) -> None:
-        commands = {
-            "steam_menu": ["shift+Tab"],
-            "screenshot": ["F12"],
+        xdotool_commands = {
+            "steam_menu": "shift+Tab",
+            "screenshot": "F12",
         }
-        if not isinstance(action, str) or action not in commands:
+        wtype_commands = {
+            "steam_menu": ["-M", "shift", "-k", "tab", "-m", "shift"],
+            "screenshot": ["-k", "F12"],
+        }
+        if not isinstance(action, str) or action not in xdotool_commands:
             return
         xdotool = shutil.which("xdotool")
-        if not xdotool:
-            print(f"Action {action} unavailable: install xdotool on the Steam host")
+        wtype = shutil.which("wtype")
+        if not xdotool and not wtype:
+            print(f"Action {action} unavailable: install wtype on the Wayland Steam host")
             return
         try:
+            command = (
+                [xdotool, "key", xdotool_commands[action]]
+                if xdotool
+                else [wtype, *wtype_commands[action]]
+            )
             subprocess.run(
-                [xdotool, "key", commands[action][0]],
+                command,
                 check=True,
                 timeout=2,
             )

@@ -47,6 +47,16 @@ sudo ufw allow from 192.168.10.0/24 to any port 38129 proto tcp
 sudo ufw allow from 192.168.10.0/24 to any port 38130 proto udp
 ```
 
+On Wayland, install `wtype` for the Steam Menu and Screenshot quick actions:
+
+```bash
+sudo apt update
+sudo apt install wtype
+```
+
+`xdotool` is also supported for X11 sessions, but it does not reliably inject
+keys into a Wayland Steam session.
+
 ## Windows Steam host
 
 Download `MuselyBridge-Windows-x86_64-v0.1.7.exe` on the Windows computer
