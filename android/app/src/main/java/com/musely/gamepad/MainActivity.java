@@ -61,6 +61,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         gyroscope = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         accelerometer = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        new Handler(Looper.getMainLooper()).postDelayed(this::connectSavedBridge, 500);
     }
 
     private View createLayout() {
@@ -146,8 +147,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
         layout.setFocusableInTouchMode(true);
         layout.requestFocus();
         String savedToken = getPreferences(MODE_PRIVATE).getString("bridge_token", "");
+        String savedHost = getPreferences(MODE_PRIVATE).getString("bridge_host", "");
+        host.setText(savedHost);
         sender.setToken(savedToken);
         return layout;
+    }
+
+    private void connectSavedBridge() {
+        if (connected || senderTokenMissing() || host == null
+                || host.getText().toString().trim().isEmpty()) {
+            return;
+        }
+        connectBridge();
     }
 
     private View createCompanionLayout() {
@@ -318,6 +329,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 String discoveredCode = info.optString("pairing_code", "");
                 runOnUiThread(() -> {
                     host.setText(discoveredHost);
+                    getPreferences(MODE_PRIVATE).edit()
+                            .putString("bridge_host", discoveredHost)
+                            .apply();
                     if (!discoveredCode.isEmpty()) {
                         pairCode.setText(discoveredCode);
                     }
@@ -399,11 +413,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     String response = reader.readLine();
                     String token = new JSONObject(response).getString("token");
                     getPreferences(MODE_PRIVATE).edit()
+                            .putString("bridge_host", bridgeHost)
                             .putString("bridge_token", token)
                             .apply();
                     runOnUiThread(() -> {
                         sender.setToken(token);
                         status.setText("Paired with bridge");
+                        connectBridge();
                     });
                 }
             } catch (Exception error) {
@@ -424,6 +440,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
 
+        connectBridge();
+    }
+
+    private void connectBridge() {
         try {
             if (senderTokenMissing()) {
                 status.setText("Pair with the bridge first");
