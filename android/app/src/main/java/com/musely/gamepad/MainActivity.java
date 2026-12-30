@@ -163,15 +163,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createCompanionLayout() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         scroll.setBackgroundColor(Color.rgb(23, 29, 37));
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(28, 24, 28, 20);
+        layout.setPadding(22, 22, 22, 24);
         scroll.addView(layout);
 
         TextView title = new TextView(this);
         title.setText("MUSELY  /  STEAM COMPANION");
-        title.setTextSize(20);
+        title.setTextSize(24);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setTextColor(TEXT);
         title.setLetterSpacing(0.06f);
@@ -181,35 +182,40 @@ public final class MainActivity extends Activity implements SensorEventListener 
         subtitle.setText("Your second screen for the current Steam session");
         subtitle.setTextSize(13);
         subtitle.setTextColor(MUTED);
-        subtitle.setPadding(0, 5, 0, 16);
+        subtitle.setPadding(0, 6, 0, 18);
         layout.addView(subtitle);
 
         companionStatus = new TextView(this);
-        companionStatus.setText("Connected to Steam host");
+        companionStatus.setText("●  Connected to Steam host");
         companionStatus.setTextColor(STEAM_BLUE);
         companionStatus.setTextSize(13);
-        companionStatus.setPadding(0, 0, 0, 18);
+        companionStatus.setPadding(15, 13, 15, 13);
+        companionStatus.setBackground(roundRect(Color.rgb(27, 55, 78), 7));
         layout.addView(companionStatus);
 
-        layout.addView(sectionLabel("STEAM QUICK ACTIONS"));
+        TextView quickLabel = sectionLabel("QUICK ACCESS");
+        quickLabel.setPadding(0, 22, 0, 8);
+        layout.addView(quickLabel);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, 4, 0, 8);
-        actions.addView(actionButton("Steam menu", "steam_menu"));
-        actions.addView(actionButton("Screenshot", "screenshot"));
+        actions.addView(actionButton("Steam menu\nShift + Tab", "steam_menu"));
+        actions.addView(actionButton("Screenshot\nF12", "screenshot"));
         layout.addView(actions);
 
-        layout.addView(sectionLabel("COMPANION TOOLS"));
+        TextView toolsLabel = sectionLabel("TOOLBOX");
+        toolsLabel.setPadding(0, 20, 0, 8);
+        layout.addView(toolsLabel);
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.setPadding(0, 4, 0, 8);
         tools.addView(toolButton("Maps & guides", "Open a guide or map beside your game."));
         tools.addView(toolButton("Timer", "Track a run, puzzle, or cooldown."));
         layout.addView(tools);
 
-        layout.addView(sectionLabel("STEAM NOTES"));
+        TextView notesLabel = sectionLabel("GAME NOTES");
+        notesLabel.setPadding(0, 20, 0, 8);
+        layout.addView(notesLabel);
         EditText notes = new EditText(this);
-        notes.setHint("Write a quest step, code, build idea, or reminder...");
+        notes.setHint("Quest step, puzzle code, build idea...");
         notes.setGravity(android.view.Gravity.TOP);
         notes.setMinHeight(150);
         notes.setText(getPreferences(MODE_PRIVATE).getString("steam_notes", ""));
@@ -217,7 +223,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         notes.setHintTextColor(Color.rgb(117, 130, 143));
         notes.setTextSize(14);
         notes.setPadding(14, 14, 14, 14);
-        notes.setBackground(roundRect(SURFACE, 4));
+        notes.setBackground(roundRect(Color.rgb(29, 37, 47), 7));
         notes.setOnFocusChangeListener((view, focused) -> {
             if (!focused) {
                 getPreferences(MODE_PRIVATE).edit()
@@ -228,13 +234,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
         layout.addView(notes, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 150));
 
-        layout.addView(sectionLabel("RUN TIMER"));
+        TextView timerLabel = sectionLabel("SESSION TIMER");
+        timerLabel.setPadding(0, 20, 0, 8);
+        layout.addView(timerLabel);
         timerText = new TextView(this);
         timerText.setText("00:00:00");
         timerText.setTextColor(TEXT);
         timerText.setTextSize(26);
         timerText.setTypeface(Typeface.MONOSPACE);
         timerText.setPadding(0, 8, 0, 8);
+        timerText.setPadding(15, 12, 15, 4);
+        timerText.setBackground(roundRect(Color.rgb(29, 37, 47), 7));
         layout.addView(timerText);
         Button timer = new Button(this);
         timer.setText("Start timer");
@@ -242,9 +252,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
         timer.setOnClickListener(view -> toggleTimer(timer));
         layout.addView(timer);
 
-        layout.addView(sectionLabel("SECONDARY WINDOW"));
+        TextView captureLabel = sectionLabel("SECONDARY WINDOW");
+        captureLabel.setPadding(0, 20, 0, 8);
+        layout.addView(captureLabel);
         capture = new MjpegView(this, null);
         capture.setMinimumHeight(260);
+        capture.setPadding(0, 0, 0, 0);
+        capture.setBackground(roundRect(Color.BLACK, 7));
         layout.addView(capture, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 300));
         capture.start("http://" + host.getText().toString().trim() + ":38128/capture.mjpg");
@@ -261,6 +275,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         Button button = new Button(this);
         button.setText(label);
         styleSecondaryButton(button);
+        button.setTextSize(13);
+        button.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        button.setPadding(14, 0, 14, 0);
         button.setOnClickListener(view -> {
             sender.sendAction(action);
             companionStatus.setText(label + " sent to Steam");
@@ -275,6 +292,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         Button button = new Button(this);
         button.setText(label);
         styleSecondaryButton(button);
+        button.setTextSize(13);
+        button.setGravity(android.view.Gravity.CENTER_VERTICAL);
         button.setOnClickListener(view -> companionStatus.setText(message));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 72, 1.0f);
         params.setMargins(0, 0, 8, 0);
