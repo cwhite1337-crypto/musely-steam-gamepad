@@ -14,9 +14,12 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 
 import org.json.JSONObject;
 
@@ -45,6 +48,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private EditText pairCode;
     private MjpegView capture;
     private boolean connected;
+    private TextView companionStatus;
+    private TextView timerText;
+    private final Handler timerHandler = new Handler(Looper.getMainLooper());
+    private long timerStartedAt;
+    private boolean timerRunning;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -141,6 +149,153 @@ public final class MainActivity extends Activity implements SensorEventListener 
         sender.setToken(savedToken);
         return layout;
     }
+
+    private View createCompanionLayout() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.rgb(23, 29, 37));
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(28, 24, 28, 20);
+        scroll.addView(layout);
+
+        TextView title = new TextView(this);
+        title.setText("MUSELY  /  STEAM COMPANION");
+        title.setTextSize(20);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTextColor(TEXT);
+        title.setLetterSpacing(0.06f);
+        layout.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Your second screen for the current Steam session");
+        subtitle.setTextSize(13);
+        subtitle.setTextColor(MUTED);
+        subtitle.setPadding(0, 5, 0, 16);
+        layout.addView(subtitle);
+
+        companionStatus = new TextView(this);
+        companionStatus.setText("Connected to Steam host");
+        companionStatus.setTextColor(STEAM_BLUE);
+        companionStatus.setTextSize(13);
+        companionStatus.setPadding(0, 0, 0, 18);
+        layout.addView(companionStatus);
+
+        layout.addView(sectionLabel("STEAM QUICK ACTIONS"));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, 4, 0, 8);
+        actions.addView(actionButton("Steam menu", "steam_menu"));
+        actions.addView(actionButton("Screenshot", "screenshot"));
+        layout.addView(actions);
+
+        layout.addView(sectionLabel("COMPANION TOOLS"));
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setPadding(0, 4, 0, 8);
+        tools.addView(toolButton("Maps & guides", "Open a guide or map beside your game."));
+        tools.addView(toolButton("Timer", "Track a run, puzzle, or cooldown."));
+        layout.addView(tools);
+
+        layout.addView(sectionLabel("STEAM NOTES"));
+        EditText notes = new EditText(this);
+        notes.setHint("Write a quest step, code, build idea, or reminder...");
+        notes.setGravity(android.view.Gravity.TOP);
+        notes.setMinHeight(150);
+        notes.setText(getPreferences(MODE_PRIVATE).getString("steam_notes", ""));
+        notes.setTextColor(TEXT);
+        notes.setHintTextColor(Color.rgb(117, 130, 143));
+        notes.setTextSize(14);
+        notes.setPadding(14, 14, 14, 14);
+        notes.setBackground(roundRect(SURFACE, 4));
+        notes.setOnFocusChangeListener((view, focused) -> {
+            if (!focused) {
+                getPreferences(MODE_PRIVATE).edit()
+                        .putString("steam_notes", notes.getText().toString())
+                        .apply();
+            }
+        });
+        layout.addView(notes, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 150));
+
+        layout.addView(sectionLabel("RUN TIMER"));
+        timerText = new TextView(this);
+        timerText.setText("00:00:00");
+        timerText.setTextColor(TEXT);
+        timerText.setTextSize(26);
+        timerText.setTypeface(Typeface.MONOSPACE);
+        timerText.setPadding(0, 8, 0, 8);
+        layout.addView(timerText);
+        Button timer = new Button(this);
+        timer.setText("Start timer");
+        styleSecondaryButton(timer);
+        timer.setOnClickListener(view -> toggleTimer(timer));
+        layout.addView(timer);
+
+        layout.addView(sectionLabel("SECONDARY WINDOW"));
+        capture = new MjpegView(this, null);
+        capture.setMinimumHeight(260);
+        layout.addView(capture, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 300));
+        capture.start("http://" + host.getText().toString().trim() + ":38128/capture.mjpg");
+
+        Button disconnect = new Button(this);
+        disconnect.setText("Disconnect from Steam");
+        styleSecondaryButton(disconnect);
+        disconnect.setOnClickListener(view -> toggleConnection(disconnect));
+        layout.addView(disconnect);
+        return scroll;
+    }
+
+    private Button actionButton(String label, String action) {
+        Button button = new Button(this);
+        button.setText(label);
+        styleSecondaryButton(button);
+        button.setOnClickListener(view -> {
+            sender.sendAction(action);
+            companionStatus.setText(label + " sent to Steam");
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 58, 1.0f);
+        params.setMargins(0, 0, 8, 0);
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private Button toolButton(String label, String message) {
+        Button button = new Button(this);
+        button.setText(label);
+        styleSecondaryButton(button);
+        button.setOnClickListener(view -> companionStatus.setText(message));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 72, 1.0f);
+        params.setMargins(0, 0, 8, 0);
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private void toggleTimer(Button button) {
+        if (timerRunning) {
+            timerRunning = false;
+            button.setText("Start timer");
+            return;
+        }
+        timerRunning = true;
+        timerStartedAt = System.currentTimeMillis();
+        button.setText("Stop timer");
+        timerHandler.post(timerTick);
+    }
+
+    private final Runnable timerTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!timerRunning || timerText == null) {
+                return;
+            }
+            long elapsed = (System.currentTimeMillis() - timerStartedAt) / 1000;
+            timerText.setText(String.format(
+                    java.util.Locale.US, "%02d:%02d:%02d",
+                    elapsed / 3600, (elapsed / 60) % 60, elapsed % 60));
+            timerHandler.postDelayed(this, 1000);
+        }
+    };
 
     private void discoverBridge() {
         status.setText("Searching for Musely bridge...");
@@ -262,9 +417,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             connected = false;
             sender.close();
             sensors.unregisterListener(this);
-            capture.stop();
-            button.setText("Connect");
-            status.setText("Not connected");
+            if (capture != null) {
+                capture.stop();
+            }
+            setContentView(createLayout());
             return;
         }
 
@@ -278,16 +434,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
             sender.send(UdpSender.json(
                     "type", "hello",
                     "device", "android",
-                    "app_version", "0.1.0"));
+                    "app_version", "0.1.7"));
             if (gyroscope != null) {
                 sensors.registerListener(this, gyroscope, SensorManager.SENSOR_DELAY_GAME);
             }
             if (accelerometer != null) {
                 sensors.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
             }
-            capture.start("http://" + host.getText().toString().trim() + ":38128/capture.mjpg");
-            button.setText("Disconnect");
-            status.setText("Connected to " + host.getText().toString().trim() + ":38127");
+            setContentView(createCompanionLayout());
         } catch (Exception error) {
             status.setText("Unable to connect: " + error.getMessage());
         }

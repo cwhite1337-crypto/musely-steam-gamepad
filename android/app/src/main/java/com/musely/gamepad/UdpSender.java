@@ -43,6 +43,13 @@ final class UdpSender {
         }).start();
     }
 
+    void sendAction(String action) {
+        send(json(
+                "type", "action",
+                "action", action,
+                "timestamp", System.currentTimeMillis() / 1000.0));
+    }
+
     static JSONObject json(Object... values) {
         if (values.length % 2 != 0) {
             throw new IllegalArgumentException("JSON values must be key/value pairs");

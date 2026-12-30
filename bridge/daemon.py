@@ -10,8 +10,10 @@ import hashlib
 import http.server
 import json
 import secrets
+import shutil
 import socket
 import socketserver
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -243,6 +245,9 @@ class PacketProtocol(asyncio.DatagramProtocol):
                         ),
                         float(packet.get("timestamp", time.monotonic())),
                     )
+            elif packet["type"] == "action":
+                action = packet.get("action")
+                self._run_action(action)
         except (TypeError, ValueError):
             return
         self._packet_count += 1
@@ -255,6 +260,26 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 )
                 self._packet_count = 0
                 self._last_report = now
+
+    def _run_action(self, action: Any) -> None:
+        commands = {
+            "steam_menu": ["shift+Tab"],
+            "screenshot": ["F12"],
+        }
+        if not isinstance(action, str) or action not in commands:
+            return
+        xdotool = shutil.which("xdotool")
+        if not xdotool:
+            print(f"Action {action} unavailable: install xdotool on the Steam host")
+            return
+        try:
+            subprocess.run(
+                [xdotool, "key", commands[action][0]],
+                check=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Action {action} failed: {error}")
 
     def error_received(self, exc: Exception) -> None:
         print(f"UDP receive error: {exc}")
