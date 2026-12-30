@@ -20,13 +20,13 @@ Download the Linux bundle on the computer running Steam:
 ```bash
 tar -xzf MuselyGamepad-Linux-x86_64-v0.1.7.tar.gz
 cd MuselyGamepad-Linux-x86_64
-python3 bridge/server.py
+./packaging/install-ubuntu.sh
 ```
 
-The bridge prints a six-digit pairing code. Keep this terminal running while
-using a phone or Linux client. Pairing uses HTTP `38129`, controller and gyro
-packets use UDP `38127`, and the optional captured-window stream uses HTTP
-`38128`.
+The installer installs the required Ubuntu packages, Python dependencies,
+Wayland input support, LAN firewall rules, and a Steam-session autostart
+launcher. The bridge prints a six-digit pairing code in
+`~/.local/state/musely/bridge.log`.
 
 To test from the same computer, open another terminal and run:
 
@@ -38,24 +38,8 @@ The host needs Python 3, GTK 3/PyGObject, and the capture dependencies listed
 in `bridge/requirements.txt`. The Linux bundle is portable source/runtime
 packaging, not a fully self-contained binary.
 
-If Ubuntu UFW is enabled, allow Musely on the trusted LAN:
-
-```bash
-sudo ufw allow from 192.168.10.0/24 to any port 38127 proto udp
-sudo ufw allow from 192.168.10.0/24 to any port 38128 proto tcp
-sudo ufw allow from 192.168.10.0/24 to any port 38129 proto tcp
-sudo ufw allow from 192.168.10.0/24 to any port 38130 proto udp
-```
-
-On Wayland, install `wtype` for the Steam Menu and Screenshot quick actions:
-
-```bash
-sudo apt update
-sudo apt install wtype
-```
-
-`xdotool` is also supported for X11 sessions, but it does not reliably inject
-keys into a Wayland Steam session.
+The installer includes `wtype` for Wayland Steam Menu and Screenshot actions.
+`xdotool` is also installed for X11 sessions.
 
 ## Windows Steam host
 
