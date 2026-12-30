@@ -30,8 +30,10 @@ except ImportError:  # pragma: no cover - optional during development
 CONFIG_DIR = Path.home() / ".config" / "musely-gamepad"
 PAIRING_FILE = CONFIG_DIR / "paired-devices.json"
 SERVICE_TYPE = "_musely._tcp.local."
+DISCOVERY_PORT = 38130
+DISCOVERY_REQUEST = b"MUSELY_DISCOVER"
 VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
-APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.6"
+APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.7"
 
 
 class PairingStore:
@@ -155,6 +157,44 @@ class LocalHTTPServer(http.server.HTTPServer):
         self.server_port = self.server_address[1]
 
 
+class DiscoveryResponder:
+    """Respond to LAN discovery without requiring an mDNS Python dependency."""
+
+    def __init__(self, config: BridgeConfig, store: PairingStore) -> None:
+        self.config = config
+        self.store = store
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(("", DISCOVERY_PORT))
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                data, address = self.socket.recvfrom(1024)
+                if data.strip() != DISCOVERY_REQUEST:
+                    continue
+                response = json.dumps(
+                    {
+                        "name": self.config.name,
+                        "version": APP_VERSION,
+                        "pairing_code": self.store.code,
+                        "udp_port": self.config.udp_port,
+                        "http_port": self.config.http_port,
+                    },
+                    separators=(",", ":"),
+                ).encode()
+                self.socket.sendto(response, address)
+            except OSError:
+                return
+
+    def close(self) -> None:
+        self.socket.close()
+
+
 class PacketProtocol(asyncio.DatagramProtocol):
     def __init__(self, store: PairingStore, config: BridgeConfig) -> None:
         self.store = store
@@ -260,6 +300,9 @@ async def run(config: BridgeConfig) -> None:
     threading.Thread(target=http_server.serve_forever, daemon=True).start()
     print(f"Pairing and discovery HTTP server on {config.host}:{config.http_port}")
     advertisement = advertise(config)
+    discovery = DiscoveryResponder(config, store)
+    discovery.start()
+    print(f"LAN discovery listening on 0.0.0.0:{DISCOVERY_PORT}/udp")
 
     loop = asyncio.get_running_loop()
     udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -274,6 +317,7 @@ async def run(config: BridgeConfig) -> None:
     finally:
         transport.close()
         http_server.shutdown()
+        discovery.close()
         if advertisement:
             zeroconf, info = advertisement
             zeroconf.unregister_service(info)

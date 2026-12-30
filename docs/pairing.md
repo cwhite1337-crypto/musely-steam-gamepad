@@ -18,10 +18,14 @@ The bridge prints a six-digit pairing code and exposes:
 | UDP | 38127 | Paired controller and motion packets |
 | HTTP | 38129 | Discovery, pairing, and bridge information |
 | HTTP | 38128 | Captured-window MJPEG stream |
+| UDP | 38130 | Dependency-free LAN discovery broadcast |
 
 When `zeroconf` is installed, the bridge advertises the mDNS service
 `_musely._tcp.local.`. Clients can discover the bridge without manually
 entering an IP address.
+The Android client also broadcasts `MUSELY_DISCOVER` to `38130/udp`, so it can
+find the bridge even when mDNS support is unavailable. The response includes
+the bridge address and current pairing code.
 
 The default Musely ports (`38127/udp`, `38128/tcp`, and `38129/tcp`) are
 independent of Sunshine/Moonlight's streaming ports, so both services can run
@@ -30,7 +34,8 @@ selection and input-isolation guidance.
 
 ## Client flow
 
-1. Discover `_musely._tcp.local.` or enter the bridge IP manually.
+1. Discover `_musely._tcp.local.`, broadcast `MUSELY_DISCOVER`, or enter the
+   bridge IP manually.
 2. Request `GET /api/info`.
 3. Show the user a six-digit code field.
 4. Send `POST /api/pair` with the code and device name.

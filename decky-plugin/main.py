@@ -16,7 +16,7 @@ class Plugin:
         self.bridge: subprocess.Popen[str] | None = None
         self.bridge_root = Path(__file__).resolve().parent / "bridge"
         version_file = Path(__file__).resolve().parent / "VERSION"
-        self.version = version_file.read_text().strip() if version_file.exists() else "0.1.6"
+        self.version = version_file.read_text().strip() if version_file.exists() else "0.1.7"
 
     async def _main(self) -> None:
         decky.logger.info("Musely Gamepad plugin loaded")

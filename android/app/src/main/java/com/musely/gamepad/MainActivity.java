@@ -24,6 +24,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.URL;
 
 public final class MainActivity extends Activity implements SensorEventListener {
@@ -39,6 +42,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private final float[] latestAccel = new float[] {0.0f, 0.0f, 9.81f};
     private TextView status;
     private EditText host;
+    private EditText pairCode;
     private MjpegView capture;
     private boolean connected;
 
@@ -81,12 +85,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
         styleInput(host);
         layout.addView(host);
 
-        EditText pairCode = new EditText(this);
+        pairCode = new EditText(this);
         pairCode.setHint("Six-digit pairing code");
         pairCode.setSingleLine(true);
         pairCode.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         styleInput(pairCode);
         layout.addView(pairCode);
+
+        Button discover = new Button(this);
+        discover.setText("Find bridge on this network");
+        styleSecondaryButton(discover);
+        discover.setOnClickListener(view -> discoverBridge());
+        layout.addView(discover);
 
         Button pair = new Button(this);
         pair.setText("Pair with bridge");
@@ -130,6 +140,39 @@ public final class MainActivity extends Activity implements SensorEventListener 
         String savedToken = getPreferences(MODE_PRIVATE).getString("bridge_token", "");
         sender.setToken(savedToken);
         return layout;
+    }
+
+    private void discoverBridge() {
+        status.setText("Searching for Musely bridge...");
+        new Thread(() -> {
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.setBroadcast(true);
+                socket.setSoTimeout(2500);
+                byte[] request = "MUSELY_DISCOVER".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                DatagramPacket packet = new DatagramPacket(
+                        request, request.length, InetAddress.getByName("255.255.255.255"), 38130);
+                socket.send(packet);
+
+                byte[] responseBuffer = new byte[2048];
+                DatagramPacket response = new DatagramPacket(responseBuffer, responseBuffer.length);
+                socket.receive(response);
+                JSONObject info = new JSONObject(
+                        new String(response.getData(), 0, response.getLength(),
+                                java.nio.charset.StandardCharsets.UTF_8));
+                String discoveredHost = response.getAddress().getHostAddress();
+                String discoveredCode = info.optString("pairing_code", "");
+                runOnUiThread(() -> {
+                    host.setText(discoveredHost);
+                    if (!discoveredCode.isEmpty()) {
+                        pairCode.setText(discoveredCode);
+                    }
+                    status.setText("Found " + info.optString("name", "Musely bridge"));
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> status.setText(
+                        "Bridge not found. Check Wi-Fi and firewall UDP 38130."));
+            }
+        }).start();
     }
 
     private TextView sectionLabel(String text) {

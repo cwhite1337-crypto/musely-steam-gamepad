@@ -1,24 +1,24 @@
 # Downloads and deployment
 
-The current release is [`v0.1.6`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/tag/v0.1.6).
+The current release is [`v0.1.7`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/tag/v0.1.7).
 The release page contains one download for each supported target.
 
 ## Choose a download
 
 | File | Use it on | What it contains |
 | --- | --- | --- |
-| [`MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz) | Ubuntu, SteamOS, Steam Deck desktop mode, x86_64 Linux | Bridge, GTK test client, capture service, protocol docs |
-| [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-Decky.zip) | Steam Deck or SteamOS with Decky Loader | Quick Access plugin that starts the bridge with Steam |
-| [`app-debug.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/app-debug.apk) | Android 8.0+ phones and tablets | Android controller, gyro, pairing, and capture client |
-| [`MuselyGamepad-iOS-source-v0.1.6.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyGamepad-iOS-source-v0.1.6.zip) | macOS with Xcode | Unsigned iOS source for local device installation |
-| [`MuselyBridge-Windows-x86_64-v0.1.6.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.6/MuselyBridge-Windows-x86_64-v0.1.6.exe) | Windows Steam host | Host-only bridge executable |
+| [`MuselyGamepad-Linux-x86_64-v0.1.7.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.7/MuselyGamepad-Linux-x86_64-v0.1.7.tar.gz) | Ubuntu, SteamOS, Steam Deck desktop mode, x86_64 Linux | Bridge, GTK test client, capture service, protocol docs |
+| [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.7/MuselyGamepad-Decky.zip) | Steam Deck or SteamOS with Decky Loader | Quick Access plugin that starts the bridge with Steam |
+| [`app-debug.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.7/app-debug.apk) | Android 8.0+ phones and tablets | Android controller, gyro, pairing, and capture client |
+| [`MuselyGamepad-iOS-source-v0.1.7.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.7/MuselyGamepad-iOS-source-v0.1.7.zip) | macOS with Xcode | Unsigned iOS source for local device installation |
+| [`MuselyBridge-Windows-x86_64-v0.1.7.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.1.7/MuselyBridge-Windows-x86_64-v0.1.7.exe) | Windows Steam host | Host-only bridge executable |
 
 ## Ubuntu or SteamOS host
 
 Download the Linux bundle on the computer running Steam:
 
 ```bash
-tar -xzf MuselyGamepad-Linux-x86_64-v0.1.6.tar.gz
+tar -xzf MuselyGamepad-Linux-x86_64-v0.1.7.tar.gz
 cd MuselyGamepad-Linux-x86_64
 python3 bridge/server.py
 ```
@@ -38,13 +38,22 @@ The host needs Python 3, GTK 3/PyGObject, and the capture dependencies listed
 in `bridge/requirements.txt`. The Linux bundle is portable source/runtime
 packaging, not a fully self-contained binary.
 
+If Ubuntu UFW is enabled, allow Musely on the trusted LAN:
+
+```bash
+sudo ufw allow from 192.168.10.0/24 to any port 38127 proto udp
+sudo ufw allow from 192.168.10.0/24 to any port 38128 proto tcp
+sudo ufw allow from 192.168.10.0/24 to any port 38129 proto tcp
+sudo ufw allow from 192.168.10.0/24 to any port 38130 proto udp
+```
+
 ## Windows Steam host
 
-Download `MuselyBridge-Windows-x86_64-v0.1.6.exe` on the Windows computer
+Download `MuselyBridge-Windows-x86_64-v0.1.7.exe` on the Windows computer
 running Steam and start it:
 
 ```powershell
-.\MuselyBridge-Windows-x86_64-v0.1.6.exe
+.\MuselyBridge-Windows-x86_64-v0.1.7.exe
 ```
 
 For Steam-session startup, create a shortcut in `shell:startup` or a Windows
