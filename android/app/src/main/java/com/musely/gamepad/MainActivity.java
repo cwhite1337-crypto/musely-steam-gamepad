@@ -1210,16 +1210,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View createHomePage() {
         LinearLayout page = pageLayout();
         LinearLayout rowOne = tileRow();
-        addTile(rowOne, tile("gamepad-2", "STEAM MENU", "Open the Steam overlay", STEAM_BLUE,
-                () -> {
-                    sender.sendAction("steam_menu");
-                    companionStatus.setText("Steam Menu sent to the host");
+        addTile(rowOne, tile("trophy", "ACHIEVEMENTS", "Track progress for this game",
+                STEAM_BLUE, () -> {
+                    pagesFlipper.setDisplayedChild(8);
+                    updatePageSelection(8);
                 }));
-        addTile(rowOne, tile("camera", "SCREENSHOT", "Capture, then save or delete",
-                Color.rgb(255, 179, 71), this::showScreenshotPanel));
+        addTile(rowOne, tile("images", "GALLERY", "Screenshots and clips",
+                Color.rgb(255, 179, 71), () -> {
+                    pagesFlipper.setDisplayedChild(7);
+                    updatePageSelection(7);
+                }));
         page.addView(rowOne, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         LinearLayout rowTwo = tileRow();
-        addTile(rowTwo, tile("rewind", "INSTANT REPLAY", "Rewind the last 30 seconds",
+        addTile(rowTwo, tile("rewind", "CLIPS", "Save the last 30 seconds",
                 Color.rgb(224, 108, 117), this::openReplay));
         addTile(rowTwo, tile("book-open", "GUIDES & WIKIS", "Walkthroughs for this game",
                 GOOD, this::loadCurrentGameGuides));
@@ -2269,7 +2272,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 "qk_overlay", true, null);
         addToggle(page, "Screenshot", "", "qk_shot", true, null);
         addToggle(page, "Game guide", "", "qk_guide", true, null);
-        addToggle(page, "Instant replay", "", "qk_replay", true, null);
+        addToggle(page, "Clips", "", "qk_replay", true, null);
         addToggle(page, "Steam FPS overlay", "Sends Ctrl+F10 to show or hide Steam's performance monitor",
                 "qk_fps", true, null);
         addToggle(page, "Performance strip button", "", "qk_perf", true, null);
@@ -2735,7 +2738,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void showReplayPanel() {
         Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = dialogShell("INSTANT REPLAY  /  MUSELY");
+        LinearLayout shell = dialogShell("CLIPS  /  MUSELY");
 
         TextView state = new TextView(this);
         state.setText("Loading the last 30 seconds from Steam's recording...");
@@ -3493,7 +3496,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createGalleryPage() {
         LinearLayout page = pageLayout();
-        page.addView(sectionLabel("GALLERY  ·  SCREENSHOTS AND REPLAYS"));
+        page.addView(sectionLabel("GALLERY  ·  SCREENSHOTS AND CLIPS"));
         galleryChips = new LinearLayout(this);
         galleryChips.setPadding(0, 0, 0, dp(8));
         page.addView(galleryChips);
@@ -3511,7 +3514,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
         galleryChips.removeAllViews();
-        String[] labels = {"ALL", "SCREENSHOTS", "REPLAYS"};
+        String[] labels = {"ALL", "SCREENSHOTS", "CLIPS"};
         for (int index = 0; index < labels.length; index++) {
             int value = index;
             galleryChips.addView(tagChip(labels[index], galleryFilter == index, () -> {
@@ -3587,7 +3590,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         name.setPadding(0, dp(6), 0, 0);
         card.addView(name);
-        TextView meta = text((replay ? "REPLAY" : "SCREENSHOT") + "  ·  "
+        TextView meta = text((replay ? "CLIP" : "SCREENSHOT") + "  ·  "
                 + android.text.format.Formatter.formatShortFileSize(this, file.length()),
                 9, MUTED, false);
         card.addView(meta);
