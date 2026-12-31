@@ -63,3 +63,21 @@ The bridge reports a matching window:
   "state":"available"
 }
 ```
+
+## Gameplay mode packets
+
+In Gameplay mode the phone forwards the attached controller and two trackpads to the host. The bridge exposes a virtual Xbox 360 gamepad and a virtual mouse through `/dev/uinput` (the host user needs read/write access to it).
+
+```json
+{"type":"reset"}
+{"type":"pointer","dx":4.0,"dy":-2.5}
+{"type":"scroll","steps":1}
+{"type":"click","button":"left","value":1}
+```
+
+- `reset` releases every virtual button, axis and mouse button.
+- `pointer` moves the mouse by a relative amount.
+- `scroll` sends wheel steps (positive means the finger moved down, natural scrolling).
+- `click` presses (`1`) or releases (`0`) `left` or `right`.
+
+Gyro is streamed but not yet injected into the virtual devices.

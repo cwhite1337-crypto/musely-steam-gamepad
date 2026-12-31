@@ -29,6 +29,7 @@ import games
 import steam_chat
 import steam_profile
 from input_mapping import ControllerState, Vector3
+from virtual_gamepad import VirtualGamepad, VirtualMouse
 
 try:
     from zeroconf import ServiceInfo, Zeroconf
@@ -536,9 +537,17 @@ class ActionRunner:
 
 
 class PacketProtocol(asyncio.DatagramProtocol):
-    def __init__(self, store: PairingStore, config: BridgeConfig) -> None:
+    def __init__(
+        self,
+        store: PairingStore,
+        config: BridgeConfig,
+        gamepad: VirtualGamepad | None = None,
+        mouse: VirtualMouse | None = None,
+    ) -> None:
         self.store = store
         self.config = config
+        self.gamepad = gamepad
+        self.mouse = mouse
         self.transport: asyncio.DatagramTransport | None = None
         self._packet_count = 0
         self._last_report = time.monotonic()
@@ -567,6 +576,22 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 control = packet.get("control")
                 if isinstance(control, str):
                     state.update_button(control, float(packet.get("value", 0.0)))
+                    if self.gamepad is not None:
+                        self.gamepad.sync(state.buttons, state.axes)
+            elif packet["type"] == "pointer" and self.mouse is not None:
+                self.mouse.move(float(packet.get("dx", 0.0)), float(packet.get("dy", 0.0)))
+            elif packet["type"] == "scroll" and self.mouse is not None:
+                self.mouse.scroll(int(packet.get("steps", 0)))
+            elif packet["type"] == "click" and self.mouse is not None:
+                self.mouse.click(str(packet.get("button", "")), float(packet.get("value", 0.0)) >= 0.5)
+            elif packet["type"] == "reset":
+                state.buttons.clear()
+                state.axes.clear()
+                if self.gamepad is not None:
+                    self.gamepad.release_all()
+                if self.mouse is not None:
+                    self.mouse.click("left", False)
+                    self.mouse.click("right", False)
             elif packet["type"] == "motion":
                 gyro = packet.get("gyro", {})
                 accel = packet.get("accel", {})
@@ -652,7 +677,7 @@ async def run(config: BridgeConfig) -> None:
     udp_socket.setblocking(False)
     udp_socket.bind((config.host, config.udp_port))
     transport, _ = await loop.create_datagram_endpoint(
-        lambda: PacketProtocol(store, config),
+        lambda: PacketProtocol(store, config, VirtualGamepad(), VirtualMouse()),
         sock=udp_socket,
     )
     try:

@@ -73,6 +73,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private boolean connected;
     private TextView companionStatus;
     private TextView gameLabel;
+    private boolean gameplayMode;
+    private float scrollRemainder;
+    private static final float SCROLL_DP_PER_STEP = 14f;
+    private static final float POINTER_GAIN = 2.2f;
+    private TextView gameplayGame;
+    private TextView gameplayPad;
+    private TextView gameplayEcho;
+    private final java.util.HashMap<String, Float> lastSent = new java.util.HashMap<>();
     private TextView connPill;
     private TextView padPill;
     private TextView gyroPill;
@@ -276,6 +284,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         padPill = pill();
         gyroPill = pill();
         connPill = pill();
+        Button play = new Button(this);
+        play.setText("▶  GAMEPLAY");
+        stylePrimaryButton(play);
+        play.setOnClickListener(view -> enterGameplay());
+        header.addView(play, new LinearLayout.LayoutParams(dp(130), dp(34)));
         header.addView(padPill, pillParams());
         header.addView(gyroPill, pillParams());
         header.addView(connPill, pillParams());
@@ -332,6 +345,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 return;
             }
             refreshPills();
+            refreshGameplayPad();
             refreshGame();
             statusHandler.postDelayed(this, 6000);
         }
@@ -423,7 +437,159 @@ public final class MainActivity extends Activity implements SensorEventListener 
             gameLabel.setText(game.isEmpty() ? "No game detected" : "Playing  " + game);
             gameLabel.setTextColor(game.isEmpty() ? MUTED : TEXT);
         }
+        if (gameplayGame != null) {
+            gameplayGame.setText(game.isEmpty() ? "No game detected" : game);
+        }
         loadNotes();
+    }
+
+    private void enterGameplay() {
+        gameplayMode = true;
+        lastSent.clear();
+        sender.send(UdpSender.json("type", "reset"));
+        setContentView(createGameplayLayout());
+        refreshGameplayPad();
+    }
+
+    private void exitGameplay() {
+        gameplayMode = false;
+        lastSent.clear();
+        sender.send(UdpSender.json("type", "reset"));
+        gameplayGame = null;
+        gameplayPad = null;
+        gameplayEcho = null;
+        setContentView(createCompanionLayout());
+    }
+
+    private void echoInput(String label) {
+        if (gameplayEcho != null) {
+            gameplayEcho.setText(label);
+        }
+    }
+
+    private void refreshGameplayPad() {
+        if (gameplayPad == null) {
+            return;
+        }
+        boolean pad = gamepadConnected();
+        gameplayPad.setText(pad ? "● G8 connected  ·  controls go to the PC"
+                : "○ No controller detected  ·  plug the G8 into the phone");
+        gameplayPad.setTextColor(pad ? GOOD : BAD);
+    }
+
+    private View createGameplayLayout() {
+        LinearLayout root = new LinearLayout(this);
+        root.setBackgroundColor(BG_DEEP);
+        root.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        TrackpadView leftPad = new TrackpadView(this, "SCROLL", "tap = right click",
+                new TrackpadView.Listener() {
+                    @Override
+                    public void onDrag(float dx, float dy) {
+                        scrollRemainder += dy;
+                        int steps = (int) (scrollRemainder / SCROLL_DP_PER_STEP);
+                        if (steps != 0) {
+                            scrollRemainder -= steps * SCROLL_DP_PER_STEP;
+                            sender.send(UdpSender.json("type", "scroll", "steps", steps));
+                        }
+                    }
+
+                    @Override
+                    public void onTap() {
+                        clickHost("right");
+                    }
+                });
+        addPad(root, leftPad);
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        center.setPadding(dp(10), 0, dp(10), 0);
+        TextView mode = text("GAMEPLAY MODE", 10, STEAM_GREEN, true);
+        mode.setLetterSpacing(0.2f);
+        center.addView(mode);
+        gameplayGame = text(currentGame.isEmpty() ? "No game detected" : currentGame,
+                14, Color.WHITE, true);
+        gameplayGame.setGravity(android.view.Gravity.CENTER);
+        gameplayGame.setMaxLines(2);
+        gameplayGame.setEllipsize(TextUtils.TruncateAt.END);
+        gameplayGame.setPadding(0, dp(4), 0, dp(2));
+        center.addView(gameplayGame);
+        gameplayPad = text("", 10, MUTED, false);
+        gameplayPad.setGravity(android.view.Gravity.CENTER);
+        center.addView(gameplayPad);
+        gameplayEcho = text("", 22, STEAM_BLUE, true);
+        gameplayEcho.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        gameplayEcho.setGravity(android.view.Gravity.CENTER);
+        center.addView(gameplayEcho, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        LinearLayout keysTop = tileRow();
+        addQuickKey(keysTop, "🎮", "STEAM", STEAM_BLUE, () -> sender.sendAction("steam_menu"));
+        addQuickKey(keysTop, "📸", "SHOT", Color.rgb(255, 179, 71), this::showScreenshotPanel);
+        center.addView(keysTop, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        LinearLayout keysBottom = tileRow();
+        addQuickKey(keysBottom, "📖", "GUIDE", GOOD, this::loadCurrentGameGuides);
+        addQuickKey(keysBottom, "⏪", "REPLAY", Color.rgb(224, 108, 117),
+                () -> showCapturePanel("Instant Replay", true));
+        center.addView(keysBottom, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+
+        Button exit = new Button(this);
+        exit.setText("EXIT GAMEPLAY");
+        styleSecondaryButton(exit);
+        exit.setOnClickListener(view -> exitGameplay());
+        LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(-1, dp(38));
+        exitParams.setMargins(dp(5), dp(4), dp(5), 0);
+        center.addView(exit, exitParams);
+        root.addView(center, new LinearLayout.LayoutParams(0, -1, 1.0f));
+
+        TrackpadView rightPad = new TrackpadView(this, "MOUSE", "tap = left click",
+                new TrackpadView.Listener() {
+                    @Override
+                    public void onDrag(float dx, float dy) {
+                        sender.send(UdpSender.json("type", "pointer",
+                                "dx", dx * POINTER_GAIN, "dy", dy * POINTER_GAIN));
+                    }
+
+                    @Override
+                    public void onTap() {
+                        clickHost("left");
+                    }
+                });
+        addPad(root, rightPad);
+        return root;
+    }
+
+    private void addPad(LinearLayout root, TrackpadView pad) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.35f);
+        params.setMargins(dp(4), dp(4), dp(4), dp(4));
+        root.addView(pad, params);
+    }
+
+    private void clickHost(String button) {
+        sender.send(UdpSender.json("type", "click", "button", button, "value", 1));
+        sender.send(UdpSender.json("type", "click", "button", button, "value", 0));
+    }
+
+    private void addQuickKey(LinearLayout row, String icon, String title, int accent,
+            Runnable action) {
+        LinearLayout key = new LinearLayout(this);
+        key.setOrientation(LinearLayout.VERTICAL);
+        key.setGravity(android.view.Gravity.CENTER);
+        key.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
+        key.setClickable(true);
+        key.setOnClickListener(view -> {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            action.run();
+        });
+        TextView glyph = text(icon, 20, accent, false);
+        glyph.setGravity(android.view.Gravity.CENTER);
+        key.addView(glyph);
+        TextView caption = text(title, 9, TEXT, true);
+        caption.setGravity(android.view.Gravity.CENTER);
+        key.addView(caption);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
+        params.setMargins(dp(3), dp(3), dp(3), dp(3));
+        row.addView(key, params);
     }
 
     private String notesKey() {
@@ -816,7 +982,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void showChatDialog(JSONObject friend) {
         String name = friend.optString("name");
         String steamId = friend.optString("steam_id");
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell(name.toUpperCase());
 
@@ -1153,7 +1319,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void showGyroStatus() {
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell("GYRO STATUS");
         TextView details = new TextView(this);
@@ -1175,7 +1341,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void showButtonMapping() {
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell("BUTTON MAPPING");
         TextView details = new TextView(this);
@@ -1221,7 +1387,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void showGuidePanel(String guideUrl, String gameName) {
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell(gameName.toUpperCase());
 
@@ -1246,7 +1412,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void showCapturePanel(String title, boolean replay) {
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell(title.toUpperCase() + "  /  MUSLEY");
 
@@ -1458,7 +1624,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void showScreenshotPanel() {
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell = dialogShell("SCREENSHOT  /  MUSely");
         TextView state = new TextView(this);
@@ -1818,25 +1984,100 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (connected && event.getAction() != KeyEvent.ACTION_MULTIPLE) {
-            String control = controlForKey(event.getKeyCode());
-            if (control != null) {
-                sendButton(control, event.getAction() == KeyEvent.ACTION_DOWN);
-            }
+        if (forwardKey(event)) {
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (connected && (event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0
-                && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            sendAxis("left_x", event.getAxisValue(MotionEvent.AXIS_X));
-            sendAxis("left_y", event.getAxisValue(MotionEvent.AXIS_Y));
-            sendAxis("right_x", event.getAxisValue(MotionEvent.AXIS_Z));
-            sendAxis("right_y", event.getAxisValue(MotionEvent.AXIS_RZ));
+        if (forwardMotion(event)) {
+            return true;
         }
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (gameplayMode) {
+            exitGameplay();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // Dialogs take focus away from the activity, so they forward controller input too.
+    private final class PadDialog extends Dialog {
+        PadDialog() {
+            super(MainActivity.this);
+        }
+
+        @Override
+        public boolean dispatchKeyEvent(KeyEvent event) {
+            return forwardKey(event) || super.dispatchKeyEvent(event);
+        }
+
+        @Override
+        public boolean dispatchGenericMotionEvent(MotionEvent event) {
+            return forwardMotion(event) || super.dispatchGenericMotionEvent(event);
+        }
+    }
+
+    private static boolean fromController(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+    }
+
+    // In gameplay mode every controller event goes to the PC and is swallowed so
+    // Android never turns B into Back or the D-pad into UI focus movement.
+    private boolean forwardKey(KeyEvent event) {
+        if (!gameplayMode || !connected || !fromController(event.getSource())) {
+            return false;
+        }
+        String control = controlForKey(event.getKeyCode());
+        if (control != null && event.getRepeatCount() == 0
+                && event.getAction() != KeyEvent.ACTION_MULTIPLE) {
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            sendButton(control, down);
+            if (down) {
+                echoInput(control.toUpperCase(java.util.Locale.ROOT));
+            }
+        }
+        return true;
+    }
+
+    private boolean forwardMotion(MotionEvent event) {
+        if (!gameplayMode || !connected
+                || (event.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK
+                || event.getActionMasked() != MotionEvent.ACTION_MOVE) {
+            return false;
+        }
+        sendAxisIfChanged("left_x", event.getAxisValue(MotionEvent.AXIS_X));
+        sendAxisIfChanged("left_y", event.getAxisValue(MotionEvent.AXIS_Y));
+        sendAxisIfChanged("right_x", event.getAxisValue(MotionEvent.AXIS_Z));
+        sendAxisIfChanged("right_y", event.getAxisValue(MotionEvent.AXIS_RZ));
+        sendAxisIfChanged("lt", Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                event.getAxisValue(MotionEvent.AXIS_BRAKE)));
+        sendAxisIfChanged("rt", Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                event.getAxisValue(MotionEvent.AXIS_GAS)));
+        float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+        float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        sendAxisIfChanged("dpad_left", hatX < -0.5f ? 1f : 0f);
+        sendAxisIfChanged("dpad_right", hatX > 0.5f ? 1f : 0f);
+        sendAxisIfChanged("dpad_up", hatY < -0.5f ? 1f : 0f);
+        sendAxisIfChanged("dpad_down", hatY > 0.5f ? 1f : 0f);
+        return true;
+    }
+
+    private void sendAxisIfChanged(String control, float value) {
+        Float previous = lastSent.get(control);
+        if (Math.abs(value - (previous == null ? 0f : previous)) < 0.004f) {
+            return;
+        }
+        lastSent.put(control, value);
+        sendAxis(control, value);
     }
 
     private String controlForKey(int keyCode) {
@@ -1851,6 +2092,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
             case KeyEvent.KEYCODE_BUTTON_R2: return "rt";
             case KeyEvent.KEYCODE_BUTTON_START: return "start";
             case KeyEvent.KEYCODE_BUTTON_SELECT: return "select";
+            case KeyEvent.KEYCODE_BUTTON_MODE: return "home";
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: return "ls";
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return "rs";
+            case KeyEvent.KEYCODE_DPAD_UP: return "dpad_up";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "dpad_down";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "dpad_left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "dpad_right";
             default: return null;
         }
     }
