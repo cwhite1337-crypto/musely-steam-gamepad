@@ -124,7 +124,6 @@ jobs:
 
   windows:
     name: Windows bridge
-    if: false  # paused until it can be tested on a real Windows PC
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
