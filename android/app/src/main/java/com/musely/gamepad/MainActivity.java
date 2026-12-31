@@ -699,7 +699,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LinearLayout page = pageLayout();
         LinearLayout head = new LinearLayout(this);
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        head.addView(text("Tap a friend to message them", 11, MUTED, false),
+        head.addView(text("Tap a friend to chat", 11, MUTED, false),
                 new LinearLayout.LayoutParams(0, -2, 1.0f));
         Button chat = new Button(this);
         chat.setText("STEAM CHAT");
@@ -753,10 +753,26 @@ public final class MainActivity extends Activity implements SensorEventListener 
             avatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             loadImage(friend.optString("avatar_url"), avatar);
             row.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            TextView name = text(friend.optString("name"), 13, TEXT, false);
-            name.setPadding(dp(14), 0, 0, 0);
-            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1.0f));
-            row.setOnClickListener(view -> friendActions(friend));
+            String status = friend.optString("status", "unknown");
+            String game = friend.optString("game");
+            int unread = friend.optInt("unread");
+            LinearLayout labels = new LinearLayout(this);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(14), 0, 0, 0);
+            labels.addView(text(friend.optString("name"), 13, TEXT, false));
+            String detail = !game.isEmpty() ? "Playing " + game
+                    : status.equals("unknown") ? "" : capitalize(status);
+            if (!detail.isEmpty()) {
+                labels.addView(text(detail, 10, game.isEmpty() ? MUTED : STEAM_BLUE, false));
+            }
+            row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            if (unread > 0) {
+                row.addView(text(unread + " new", 10, Color.WHITE, true));
+            }
+            TextView dot = text("●", 14, statusColor(status), false);
+            dot.setPadding(dp(12), 0, 0, 0);
+            row.addView(dot);
+            row.setOnClickListener(view -> showChatDialog(friend));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
             params.setMargins(0, 0, 0, dp(5));
             friendsList.addView(row, params);
@@ -767,23 +783,174 @@ public final class MainActivity extends Activity implements SensorEventListener 
         companionStatus.setText(array.length() + " friends");
     }
 
-    private void friendActions(JSONObject friend) {
+    private String capitalize(String value) {
+        return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    private int statusColor(String status) {
+        switch (status) {
+            case "online":
+            case "play":
+                return Color.rgb(87, 203, 222);
+            case "away":
+            case "snooze":
+            case "busy":
+                return Color.rgb(230, 190, 90);
+            default:
+                return Color.rgb(110, 120, 130);
+        }
+    }
+
+    private void showChatDialog(JSONObject friend) {
         String name = friend.optString("name");
         String steamId = friend.optString("steam_id");
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(name)
-                .setItems(new String[]{"Message on this phone (Steam Chat)",
-                        "Open chat on the PC", "View profile"}, (dialog, which) -> {
-                    if (which == 0) {
-                        showGuidePanel("https://steamcommunity.com/chat/", "Steam Chat");
-                    } else if (which == 1) {
-                        openChatOnHost(steamId, name);
-                    } else {
-                        showGuidePanel("https://steamcommunity.com/profiles/" + steamId, name);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = dialogShell(name.toUpperCase());
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout log = new LinearLayout(this);
+        log.setOrientation(LinearLayout.VERTICAL);
+        log.setPadding(dp(6), dp(6), dp(6), dp(6));
+        scroll.addView(log, new LinearLayout.LayoutParams(-1, -2));
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        EditText input = new EditText(this);
+        input.setHint("Message " + name);
+        input.setSingleLine(true);
+        input.setTextColor(TEXT);
+        input.setHintTextColor(Color.rgb(117, 130, 143));
+        setTextSize(input, 13);
+        input.setPadding(dp(14), 0, dp(14), 0);
+        input.setBackground(roundRect(CARD, dp(10)));
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        inputRow.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1.0f));
+        Button sendButton = new Button(this);
+        sendButton.setText("SEND");
+        styleSecondaryButton(sendButton);
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(110), dp(48));
+        sendParams.setMargins(dp(8), 0, 0, 0);
+        inputRow.addView(sendButton, sendParams);
+        shell.addView(inputRow, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        LinearLayout buttons = new LinearLayout(this);
+        Button onPc = new Button(this);
+        onPc.setText("OPEN ON PC");
+        styleSecondaryButton(onPc);
+        onPc.setOnClickListener(view -> openChatOnHost(steamId, name));
+        Button close = new Button(this);
+        close.setText("CLOSE");
+        styleSecondaryButton(close);
+        close.setOnClickListener(view -> dialog.dismiss());
+        buttons.addView(onPc, new LinearLayout.LayoutParams(0, dp(44), 1.0f));
+        buttons.addView(close, new LinearLayout.LayoutParams(0, dp(44), 1.0f));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, dp(48));
+        buttonParams.setMargins(0, dp(4), 0, 0);
+        shell.addView(buttons, buttonParams);
+
+        Handler poller = new Handler(Looper.getMainLooper());
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            pollChat(steamId, log, scroll);
+            poller.postDelayed(refresh[0], 3000);
+        };
+        Runnable send = () -> {
+            String message = input.getText().toString().trim();
+            if (message.isEmpty()) {
+                return;
+            }
+            input.setText("");
+            sendChat(steamId, message, log, scroll);
+        };
+        sendButton.setOnClickListener(view -> send.run());
+        input.setOnEditorActionListener((view, action, event) -> {
+            send.run();
+            return true;
+        });
+
+        dialog.setContentView(shell);
+        dialog.getWindow().setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.setOnDismissListener(ignored -> poller.removeCallbacks(refresh[0]));
+        showFullscreenDialog(dialog);
+        refresh[0].run();
+    }
+
+    private void pollChat(String steamId, LinearLayout log, ScrollView scroll) {
+        String bridge = bridgeHost();
+        new Thread(() -> {
+            org.json.JSONArray messages = null;
+            String error = null;
+            try {
+                messages = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/chat/messages?steam_id=" + steamId,
+                        "GET", null, 8000), java.nio.charset.StandardCharsets.UTF_8))
+                        .getJSONArray("messages");
+            } catch (Exception failure) {
+                error = failure.getMessage();
+            }
+            final org.json.JSONArray result = messages;
+            final String problem = error;
+            runOnUiThread(() -> renderChat(log, scroll, result, problem));
+        }).start();
+    }
+
+    private void renderChat(LinearLayout log, ScrollView scroll, org.json.JSONArray messages,
+                            String problem) {
+        if (problem != null) {
+            log.removeAllViews();
+            log.addView(text("Steam chat is unavailable on the PC (" + problem + ")",
+                    12, MUTED, false));
+            return;
+        }
+        String signature = messages.toString();
+        if (signature.equals(log.getTag())) {
+            return;
+        }
+        log.setTag(signature);
+        log.removeAllViews();
+        if (messages.length() == 0) {
+            log.addView(text("No messages yet. Say hi!", 12, MUTED, false));
+        }
+        for (int index = 0; index < messages.length(); index++) {
+            JSONObject message = messages.optJSONObject(index);
+            if (message == null) {
+                continue;
+            }
+            boolean mine = message.optBoolean("mine");
+            TextView bubble = text(message.optString("text"), 13, Color.WHITE, false);
+            bubble.setPadding(dp(14), dp(8), dp(14), dp(8));
+            bubble.setBackground(roundRect(mine ? ACTIVE_TAB : CARD, dp(14)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.gravity = mine ? android.view.Gravity.END : android.view.Gravity.START;
+            params.setMargins(mine ? dp(120) : 0, dp(3), mine ? 0 : dp(120), dp(3));
+            log.addView(bubble, params);
+        }
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void sendChat(String steamId, String message, LinearLayout log, ScrollView scroll) {
+        String bridge = bridgeHost();
+        new Thread(() -> {
+            String problem = null;
+            try {
+                bridgeRequest("http://" + bridge + ":38129/api/chat/send", "POST",
+                        new JSONObject().put("steam_id", steamId).put("text", message)
+                                .toString().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        10000);
+            } catch (Exception failure) {
+                problem = failure.getMessage();
+            }
+            final String error = problem;
+            runOnUiThread(() -> {
+                if (error != null) {
+                    companionStatus.setText("Message not sent: " + error);
+                }
+                pollChat(steamId, log, scroll);
+            });
+        }).start();
     }
 
     private void openChatOnHost(String steamId, String name) {

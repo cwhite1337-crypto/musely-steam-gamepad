@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import auth  # noqa: E402
 import daemon  # noqa: E402
+import steam_chat  # noqa: E402
 
 
 class BridgeTestCase(unittest.TestCase):
@@ -45,6 +46,49 @@ class BridgeTestCase(unittest.TestCase):
         data = response.read()
         connection.close()
         return response.status, data
+
+
+class ChatRouteTests(BridgeTestCase):
+    FRIEND = "76561198000000003"
+
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.object(
+            daemon.steam_profile, "friends",
+            return_value=[{"steam_id": self.FRIEND, "name": "x", "avatar_url": ""}])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_messages_and_send_only_work_for_known_friends(self) -> None:
+        self.assertEqual(
+            self.request("GET", "/api/chat/messages?steam_id=1")[0], 404)
+        self.assertEqual(self.request(
+            "POST", "/api/chat/send", {"steam_id": "1", "text": "hi"})[0], 404)
+
+    def test_send_passes_text_to_steam(self) -> None:
+        with mock.patch.object(daemon.steam_chat, "send",
+                               return_value={"ok": True}) as send:
+            status, _ = self.request(
+                "POST", "/api/chat/send", {"steam_id": self.FRIEND, "text": "hi"})
+        self.assertEqual(status, 200)
+        send.assert_called_once_with(self.FRIEND, "hi")
+
+    def test_reports_unavailable_when_steam_debug_port_is_down(self) -> None:
+        with mock.patch.object(daemon.steam_chat, "messages",
+                               side_effect=steam_chat.ChatUnavailable("down")):
+            status, _ = self.request(
+                "GET", f"/api/chat/messages?steam_id={self.FRIEND}")
+        self.assertEqual(status, 503)
+
+    def test_friends_fall_back_to_unknown_status_without_steam_debug_port(self) -> None:
+        with mock.patch.object(daemon.steam_chat, "statuses",
+                               side_effect=steam_chat.ChatUnavailable("down")):
+            _, body = self.request("GET", "/api/friends")
+        self.assertEqual(json.loads(body)["friends"][0]["status"], "unknown")
+
+    def test_message_validation(self) -> None:
+        self.assertFalse(steam_chat.send(self.FRIEND, "   ")["ok"])
+        self.assertFalse(steam_chat.send(self.FRIEND, "x" * 501)["ok"])
 
 
 class PairingTests(BridgeTestCase):

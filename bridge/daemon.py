@@ -22,10 +22,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 
 import auth
 import games
+import steam_chat
 import steam_profile
 from input_mapping import ControllerState, Vector3
 
@@ -170,7 +171,9 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/api/profile":
             self._json(200, steam_profile.profile() or {})
         elif self.path == "/api/friends":
-            self._json(200, {"friends": steam_profile.friends()})
+            self._json(200, {"friends": self._friends_with_status()})
+        elif self.path.startswith("/api/chat/messages?"):
+            self._chat_messages()
         elif self.path == "/api/games":
             running = games.running_app_ids()
             self._json(200, {
@@ -210,6 +213,9 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/screenshot":
             if self._require_auth():
                 self._take_screenshot()
+        elif self.path == "/api/chat/send":
+            if self._require_auth():
+                self._chat_send()
         elif self.path == "/api/chat":
             if self._require_auth():
                 request = self._read_json() or {}
@@ -222,6 +228,47 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self._pair()
         else:
             self._json(404, {"error": "not_found"})
+
+    def _friends_with_status(self) -> list[dict[str, Any]]:
+        people = steam_profile.friends()
+        try:
+            live = steam_chat.statuses()
+        except steam_chat.ChatUnavailable:
+            live = {}
+        for person in people:
+            person.update(live.get(person["steam_id"],
+                                   {"status": "unknown", "game": "", "unread": 0}))
+        order = {"online": 0, "play": 0, "busy": 1, "away": 2, "snooze": 2, "trade": 1}
+        return sorted(people, key=lambda p: (order.get(p["status"], 3), p["name"].lower()))
+
+    def _known_friend(self, steam_id: str) -> bool:
+        return steam_id.isdigit() and any(
+            person["steam_id"] == steam_id for person in steam_profile.friends())
+
+    def _chat_messages(self) -> None:
+        if not self._require_auth():
+            return
+        steam_id = parse_qs(urlparse(self.path).query).get("steam_id", [""])[0]
+        if not self._known_friend(steam_id):
+            self._json(404, {"error": "unknown_friend"})
+            return
+        try:
+            self._json(200, {"messages": steam_chat.messages(steam_id)})
+        except steam_chat.ChatUnavailable:
+            self._json(503, {"error": "steam_chat_unavailable"})
+
+    def _chat_send(self) -> None:
+        request = self._read_json() or {}
+        steam_id = str(request.get("steam_id", ""))
+        if not self._known_friend(steam_id):
+            self._json(404, {"error": "unknown_friend"})
+            return
+        try:
+            result = steam_chat.send(steam_id, str(request.get("text", "")))
+        except steam_chat.ChatUnavailable:
+            self._json(503, {"error": "steam_chat_unavailable"})
+            return
+        self._json(200 if result["ok"] else 400, result)
 
     def _launch_game(self) -> None:
         request = self._read_json()

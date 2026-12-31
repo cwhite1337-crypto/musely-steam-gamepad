@@ -57,6 +57,12 @@ Game, profile and friends endpoints:
   launches the chosen installed game.
 - `GET /api/profile` returns the active Steam user's name and avatar.
 - `GET /api/friends` returns friends from the local Steam config.
+- `GET /api/chat/messages?steam_id=<id64>` returns recent messages with a
+  friend, and `POST /api/chat/send` with `{"steam_id", "text"}` sends one.
+  Both, and the `status`/`game`/`unread` fields on `/api/friends`, use the
+  Steam client's local debug port (`localhost:8080`, enabled by an empty
+  `.cef-enable-remote-debugging` file in the Steam folder), so no Steam login is
+  needed on the phone. They return `503` if the port is unavailable.
 - `POST /api/chat` with `{"steam_id": "<id64>"}` opens that friend's chat in
   the Steam client on the PC.
 
