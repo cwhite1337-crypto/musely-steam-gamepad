@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed EXIT GAMEPLAY leaving the phone stuck on the gameplay screen.
+- The app reopens after an in-app update (a tap-to-open notification on Android 10+).
+- Added an optional Venmo support link in Options and the README.
+
 ## 0.2.1
 
 - Redesigned interface: rail navigation, Lucide icons, four color themes.

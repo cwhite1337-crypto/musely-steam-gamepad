@@ -141,6 +141,10 @@ python3 -m unittest bridge.test_input_mapping bridge.test_daemon bridge.test_gam
   bridge.test_steam_profile bridge.test_virtual_gamepad bridge.test_telemetry_update
 ```
 
+## Support
+
+Musely is free and open source. If it is useful to you and you want to chip in, you can send a tip on Venmo: [@pecaroo22](https://venmo.com/u/pecaroo22). It is completely optional and nothing is locked behind it.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Icons are from [Lucide](https://lucide.dev) (ISC).

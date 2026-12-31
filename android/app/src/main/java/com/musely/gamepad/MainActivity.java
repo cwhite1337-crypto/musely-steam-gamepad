@@ -2295,6 +2295,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 "https://github.com/" + AppUpdater.REPO, "Musely on GitHub"));
         about.addView(open, new LinearLayout.LayoutParams(dp(110), dp(40)));
         addOptionRow(page, about);
+
+        LinearLayout support = optionRow("Support the project",
+                "Venmo @pecaroo22, completely optional");
+        Button tip = new Button(this);
+        tip.setText("VENMO");
+        styleSecondaryButton(tip);
+        tip.setOnClickListener(view -> startActivity(new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://venmo.com/u/pecaroo22"))));
+        support.addView(tip, new LinearLayout.LayoutParams(dp(110), dp(40)));
+        addOptionRow(page, support);
         return scroll;
     }
 
@@ -2407,6 +2417,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
         try {
+            UpdateRelaunchReceiver.armRelaunch(this);
             android.content.pm.PackageInstaller installer = getPackageManager().getPackageInstaller();
             int id = installer.createSession(new android.content.pm.PackageInstaller.SessionParams(
                     android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL));
