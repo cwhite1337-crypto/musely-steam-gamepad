@@ -27,6 +27,8 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import auth
 import games
+import achievements
+import replay
 import steam_chat
 import steam_profile
 import telemetry
@@ -219,6 +221,36 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=86400")
             self.end_headers()
             self.wfile.write(body)
+        elif self.path == "/api/replay/status":
+            self._json(200, replay.status())
+        elif self.path.startswith("/api/achievements?"):
+            app_id = parse_qs(urlparse(self.path).query).get("app_id", [""])[0]
+            result = achievements.read_achievements(app_id)
+            if result is None:
+                self._json(404, {"error": "achievements_not_available"})
+            else:
+                self._json(200, result)
+        elif self.path == "/api/clips":
+            self._json(200, {"clips": replay.list_steam_clips()})
+        elif self.path.startswith("/api/clips/thumb?"):
+            thumb = replay.steam_clip_thumbnail(
+                parse_qs(urlparse(self.path).query).get("id", [""])[0])
+            try:
+                body = thumb.read_bytes() if thumb else b""
+            except OSError:
+                body = b""
+            if not body:
+                self._json(404, {"error": "thumbnail_not_available"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path.startswith("/api/clips/video?"):
+            self._replay_clip(parse_qs(urlparse(self.path).query).get("id", [""])[0])
+        elif self.path.startswith("/api/replay/clip"):
+            self._replay_clip()
         elif self.path == "/api/screenshot/latest":
             try:
                 body = SCREENSHOT_FILE.read_bytes()
@@ -233,6 +265,52 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
         else:
             self._json(404, {"error": "not_found"})
+
+    def _replay_clip(self, steam_clip_id: str | None = None) -> None:
+        if steam_clip_id is not None:
+            clip = replay.build_steam_clip(steam_clip_id)
+        else:
+            raw = parse_qs(urlparse(self.path).query).get("seconds", ["30"])[0]
+            clip = replay.build_clip(int(raw) if raw.isdigit() else 30)
+        if clip is None:
+            self._json(404, {"error": "replay_not_available"})
+            return
+        size = clip.stat().st_size
+        start, end, status = 0, size - 1, 200
+        match = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
+        if match and (match.group(1) or match.group(2)):
+            if match.group(1):
+                start = int(match.group(1))
+                end = min(int(match.group(2)), size - 1) if match.group(2) else size - 1
+            else:
+                start = max(0, size - int(match.group(2)))
+            if start >= size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = 206
+        self.send_response(status)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            with clip.open("rb") as handle:
+                handle.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    block = handle.read(min(65536, remaining))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    remaining -= len(block)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _read_json(self) -> dict[str, Any] | None:
         try:
@@ -533,10 +611,13 @@ class DiscoveryResponder:
 class ActionRunner:
     """Inject host keystrokes off the event loop so input packets never stall."""
 
-    KEYS = {"steam_menu": "shift+Tab", "screenshot": "F12"}
+    KEYS = {"steam_menu": "shift+Tab", "screenshot": "F12", "clip": "ctrl+F11",
+            "perf_overlay": "ctrl+F10"}
     WTYPE_KEYS = {
         "steam_menu": ["-M", "shift", "-k", "tab", "-m", "shift"],
         "screenshot": ["-k", "F12"],
+        "clip": ["-M", "ctrl", "-k", "F11", "-m", "ctrl"],
+        "perf_overlay": ["-M", "ctrl", "-k", "F10", "-m", "ctrl"],
     }
     DEBOUNCE_SECONDS = 0.3
     TOOLS_DIR = Path.home() / ".local/opt/musely-gamepad/tools/usr"
@@ -590,7 +671,8 @@ class ActionRunner:
                 commands.append([steam, "steam://open/overlay"])
         return commands
 
-    WINDOWS_KEYS = {"steam_menu": ("tab", ["shift"]), "screenshot": ("f12", [])}
+    WINDOWS_KEYS = {"steam_menu": ("tab", ["shift"]), "screenshot": ("f12", []),
+                    "clip": ("f11", ["ctrl"]), "perf_overlay": ("f10", ["ctrl"])}
 
     def _run_windows(self, action: str) -> None:
         import windows_input

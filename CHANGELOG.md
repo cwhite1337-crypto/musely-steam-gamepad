@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased (0.3.0)
+
+- Redesigned interface: rail navigation, Lucide icons, four color themes.
+- Per-game notes with tags, a timer, and a Gallery for screenshots and clips.
+- Instant Replay using Steam's rolling recording, a TAKE CLIP button, and a list of Steam clips with playback, rename and download.
+- Achievements page per game, a progress bar and live toast in gameplay mode.
+- Gameplay mode shows CPU and GPU load and temperature, and has an FPS tile that toggles Steam's performance monitor (Ctrl+F10).
+- New authenticated bridge endpoints: `/api/achievements`, `/api/clips*`, `/api/replay/*`.
+- Screenshots in the docs are now masked with `tools/mask_screenshot.py`.
+
+## 0.2.0
+
+- First public pre-release.

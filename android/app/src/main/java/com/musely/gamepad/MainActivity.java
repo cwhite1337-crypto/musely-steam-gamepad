@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Gravity;
 import android.view.View;
 import android.util.TypedValue;
 import android.widget.Button;
@@ -17,6 +18,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.widget.ScrollView;
 import android.widget.ViewFlipper;
 import android.app.Dialog;
@@ -52,14 +54,14 @@ import java.net.InetAddress;
 import java.net.URL;
 
 public final class MainActivity extends Activity implements SensorEventListener {
-    private static final int STEAM_BLUE = Color.rgb(102, 192, 244);
-    private static final int BG = Color.rgb(27, 40, 56);
-    private static final int BG_DEEP = Color.rgb(23, 26, 33);
-    private static final int TEXT = Color.rgb(199, 213, 224);
-    private static final int MUTED = Color.rgb(139, 155, 170);
-    private static final int CARD = Color.rgb(34, 49, 68);
-    private static final int CARD_PRESSED = Color.rgb(49, 70, 94);
-    private static final int ACTIVE_TAB = Color.rgb(61, 108, 142);
+    private static int STEAM_BLUE = Color.rgb(0, 0, 0);
+    private static int BG = Color.rgb(0, 0, 0);
+    private static int BG_DEEP = Color.rgb(0, 0, 0);
+    private static int TEXT = Color.rgb(0, 0, 0);
+    private static int MUTED = Color.rgb(0, 0, 0);
+    private static int CARD = Color.rgb(0, 0, 0);
+    private static int CARD_PRESSED = Color.rgb(0, 0, 0);
+    private static int ACTIVE_TAB = Color.rgb(0, 0, 0);
     private static final int STEAM_GREEN = Color.rgb(117, 176, 34);
     private static final int GOOD = Color.rgb(109, 220, 130);
     private static final int BAD = Color.rgb(240, 128, 128);
@@ -94,8 +96,36 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private TextView padPill;
     private TextView gyroPill;
     private TextView controllerState;
-    private EditText notesField;
+    private NotesStore notesStore;
+    private String notesGame = "";
+    private boolean notesFollowGame = true;
+    private String notesTag = "";
+    private NotesStore.Note activeNote;
+    private boolean notesLoading;
+    private Button notesGameButton;
+    private LinearLayout notesTagRow;
+    private LinearLayout notesListBox;
+    private EditText noteTitle;
+    private EditText noteTags;
+    private EditText noteBody;
     private String currentGame = "";
+    private String currentAppId = "";
+    private String achGameId = "";
+    private String achGameName = "";
+    private boolean achFollow = true;
+    private boolean achPageVisible;
+    private boolean achScheduled;
+    private int achFilter;
+    private JSONObject achData;
+    private final java.util.Set<String> achSeen = new java.util.HashSet<>();
+    private String achSeenApp = "";
+    private LinearLayout achList;
+    private LinearLayout achChips;
+    private TextView achTitle;
+    private TextView achSummary;
+    private android.widget.ProgressBar achBar;
+    private TextView gameplayAch;
+    private android.widget.ProgressBar gameplayAchBar;
     private boolean bridgeReachable;
     private final Handler statusHandler = new Handler(Looper.getMainLooper());
     private TextView timerText;
@@ -103,7 +133,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private long timerStartedAt;
     private boolean timerRunning;
     private java.io.File latestSavedCapture;
-    private final Button[] pageTabs = new Button[7];
+    private final Button[] pageTabs = new Button[9];
     private LinearLayout gamesList;
     private EditText gamesSearch;
     private final java.util.List<JSONObject> installedGames = new java.util.ArrayList<>();
@@ -116,7 +146,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
             new android.util.LruCache<>(80);
     private static final String INSTALL_ACTION = "com.musely.gamepad.INSTALL_RESULT";
     private ViewFlipper pagesFlipper;
-    private Button optionsButton;
+    private android.widget.ImageButton optionsButton;
+    private Theme currentTheme;
     private float pointerSpeed = 1f;
     private float scrollSpeed = 1f;
     private float deadzone = 0.08f;
@@ -178,6 +209,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         loadOptions();
+        notesStore = new NotesStore(getPreferences(MODE_PRIVATE));
+        applyTheme(Theme.byId(prefs().getString("theme", Theme.DEFAULT_ID)));
         hideSystemBars();
         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
             boolean barsShown = (visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0;
@@ -206,13 +239,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View createLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setBackground(backdrop(BG));
         root.setPadding(dp(28), dp(16), dp(28), dp(16));
 
         LinearLayout intro = new LinearLayout(this);
         intro.setOrientation(LinearLayout.VERTICAL);
-        intro.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        intro.setGravity(Gravity.CENTER_VERTICAL);
         intro.setPadding(dp(8), 0, dp(28), 0);
         TextView title = text("MUSELY", 24, TEXT, true);
         title.setLetterSpacing(0.14f);
@@ -297,10 +330,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View step(String number, String message) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(6), 0, dp(6));
         TextView badge = text(number, 12, Color.rgb(18, 30, 40), true);
-        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setGravity(Gravity.CENTER);
         badge.setBackground(roundRect(STEAM_BLUE, dp(16)));
         row.addView(badge, new LinearLayout.LayoutParams(dp(32), dp(32)));
         TextView body = text(message, 12, TEXT, false);
@@ -326,7 +359,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         root.setPadding(0, 0, 0, 0);
 
         LinearLayout header = new LinearLayout(this);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(BG_DEEP);
         header.setPadding(dp(16), 0, dp(14), 0);
         TextView brand = text("MUSELY", 16, Color.WHITE, true);
@@ -338,7 +371,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gameLabel.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(gameLabel, new LinearLayout.LayoutParams(0, -2, 1.0f));
         LinearLayout profile = new LinearLayout(this);
-        profile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        profile.setGravity(Gravity.CENTER_VERTICAL);
         profile.setPadding(dp(6), 0, dp(10), 0);
         profile.setBackground(pressable(CARD, CARD_PRESSED, dp(22)));
         profileAvatar = new android.widget.ImageView(this);
@@ -346,7 +379,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         profile.addView(profileAvatar, new LinearLayout.LayoutParams(dp(32), dp(32)));
         profileName = text("Steam", 11, TEXT, true);
         profileName.setPadding(dp(8), 0, 0, 0);
-        profileName.setMaxWidth(dp(78));
+        profileName.setMaxWidth(dp(190));
         profileName.setSingleLine(true);
         profileName.setEllipsize(TextUtils.TruncateAt.END);
         profile.addView(profileName);
@@ -363,24 +396,26 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gyroPill = pill();
         connPill = pill();
         Button play = new Button(this);
-        play.setText("▶ GAMEPLAY");
+        play.setText("GAMEPLAY");
+        android.graphics.drawable.Drawable playIcon = icon("play", Color.WHITE);
+        playIcon.setBounds(0, 0, dp(14), dp(14));
+        play.setCompoundDrawablesRelative(playIcon, null, null, null);
+        play.setCompoundDrawablePadding(dp(6));
+        play.setPadding(dp(10), 0, dp(10), 0);
+        play.setSingleLine(true);
         stylePrimaryButton(play);
         play.setOnClickListener(view -> enterGameplay());
-        header.addView(play, new LinearLayout.LayoutParams(dp(112), dp(34)));
-        header.addView(padPill, pillParams());
-        header.addView(gyroPill, pillParams());
-        header.addView(connPill, pillParams());
-        optionsButton = new Button(this);
-        optionsButton.setText("⚙");
-        optionsButton.setAllCaps(false);
-        setTextSize(optionsButton, 18);
-        optionsButton.setTextColor(TEXT);
-        optionsButton.setPadding(0, 0, 0, 0);
+        header.addView(play, new LinearLayout.LayoutParams(dp(124), dp(34)));
+        optionsButton = new android.widget.ImageButton(this);
+        optionsButton.setImageDrawable(icon("settings", TEXT));
+        optionsButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        optionsButton.setPadding(dp(8), dp(8), dp(8), dp(8));
         optionsButton.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
         optionsButton.setOnClickListener(view -> {
             perfPageVisible = false;
-            pagesFlipper.setDisplayedChild(7);
-            updatePageSelection(7);
+            achPageVisible = false;
+            pagesFlipper.setDisplayedChild(9);
+            updatePageSelection(9);
         });
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(dp(44), dp(34));
         optionsParams.setMargins(dp(8), 0, 0, 0);
@@ -405,27 +440,38 @@ public final class MainActivity extends Activity implements SensorEventListener 
         pages.addView(createToolsPage());
         pages.addView(createControllerPage());
         pages.addView(createPerformancePage());
+        pages.addView(createGalleryPage());
+        pages.addView(createAchievementsPage());
         pages.addView(createOptionsPage());
         pagesFlipper = pages;
 
-        rail.addView(pageButton("🏠  HOME", 0, pages));
-        rail.addView(pageButton("🕹  GAMES", 1, pages));
-        rail.addView(pageButton("👥  FRIENDS", 2, pages));
-        rail.addView(pageButton("📝  NOTES", 3, pages));
-        rail.addView(pageButton("⏰  TIMER", 4, pages));
-        rail.addView(pageButton("🎮  CONTROLLER", 5, pages));
-        rail.addView(pageButton("📈  PERFORMANCE", 6, pages));
+        rail.addView(pageButton("house", "HOME", 0, pages));
+        rail.addView(pageButton("gamepad-2", "GAMES", 1, pages));
+        rail.addView(pageButton("users", "FRIENDS", 2, pages));
+        rail.addView(pageButton("notebook-pen", "NOTES", 3, pages));
+        rail.addView(pageButton("timer", "TIMER", 4, pages));
+        rail.addView(pageButton("gamepad-2", "CONTROLLER", 5, pages));
+        rail.addView(pageButton("activity", "PERFORMANCE", 6, pages));
+        rail.addView(pageButton("images", "GALLERY", 7, pages));
+        rail.addView(pageButton("trophy", "ACHIEVEMENTS", 8, pages));
         body.addView(rail, new LinearLayout.LayoutParams(dp(170), -1));
         body.addView(pages, new LinearLayout.LayoutParams(0, -1, 1.0f));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
         companionStatus = text("Ready", 11, STEAM_BLUE, false);
-        companionStatus.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        companionStatus.setGravity(Gravity.CENTER_VERTICAL);
         companionStatus.setSingleLine(true);
         companionStatus.setEllipsize(TextUtils.TruncateAt.END);
         companionStatus.setPadding(dp(14), 0, dp(14), 0);
-        companionStatus.setBackgroundColor(BG_DEEP);
-        root.addView(companionStatus, new LinearLayout.LayoutParams(-1, dp(34)));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setBackgroundColor(BG_DEEP);
+        footer.setPadding(0, 0, dp(14), 0);
+        footer.addView(companionStatus, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        footer.addView(padPill, pillParams());
+        footer.addView(gyroPill, pillParams());
+        footer.addView(connPill, pillParams());
+        root.addView(footer, new LinearLayout.LayoutParams(-1, dp(38)));
 
         updatePageSelection(0);
         loadProfile();
@@ -536,7 +582,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private TextView pill() {
         TextView pill = text("", 10, MUTED, true);
-        pill.setGravity(android.view.Gravity.CENTER);
+        pill.setGravity(Gravity.CENTER);
         pill.setPadding(dp(7), 0, dp(7), 0);
         pill.setBackground(roundRect(CARD, dp(14)));
         return pill;
@@ -555,6 +601,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         new Thread(() -> {
             String name = null;
+            String appId = "";
             boolean reachable = false;
             try {
                 JSONObject session = new JSONObject(new String(bridgeRequest(
@@ -562,14 +609,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
                         java.nio.charset.StandardCharsets.UTF_8));
                 reachable = true;
                 name = session.optString("name", "");
+                appId = session.optString("app_id", "");
             } catch (Exception error) {
                 // Offline or unpaired; the pill reports it.
             }
             final String game = name;
+            final String gameAppId = appId;
             final boolean ok = reachable;
             runOnUiThread(() -> {
                 bridgeReachable = ok;
                 if (game != null) {
+                    currentAppId = gameAppId;
                     setCurrentGame(game);
                 }
                 refreshPills();
@@ -590,6 +640,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
             gameplayGame.setText(game.isEmpty() ? "No game detected" : game);
         }
         loadNotes();
+        if (achFollow) {
+            achGameId = currentAppId;
+            achGameName = game;
+            loadAchievements();
+        }
     }
 
     private void enterGameplay() {
@@ -598,6 +653,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         sender.send(UdpSender.json("type", "reset"));
         setContentView(createGameplayLayout());
         refreshGameplayPad();
+        loadAchievements();
+        startAchPolling();
     }
 
     private void exitGameplay() {
@@ -610,6 +667,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         keyboardPanel = null;
         perfStrip = null;
         perfStripGraph = null;
+        gameplayAch = null;
+        gameplayAchBar = null;
         kbShift = kbCtrl = kbAlt = kbFn = false;
     }
 
@@ -631,7 +690,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createGameplayLayout() {
         LinearLayout root = new LinearLayout(this);
-        root.setBackgroundColor(BG_DEEP);
+        root.setBackground(backdrop(BG_DEEP));
         root.setPadding(dp(12), dp(10), dp(12), dp(10));
 
         TrackpadView leftPad = new TrackpadView(this, "SCROLL", "tap = right click",
@@ -656,27 +715,27 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         LinearLayout center = new LinearLayout(this);
         center.setOrientation(LinearLayout.VERTICAL);
-        center.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
         center.setPadding(dp(10), 0, dp(10), 0);
         TextView mode = text("GAMEPLAY MODE", 10, STEAM_GREEN, true);
         mode.setLetterSpacing(0.2f);
         center.addView(mode);
         gameplayGame = text(currentGame.isEmpty() ? "No game detected" : currentGame,
                 14, Color.WHITE, true);
-        gameplayGame.setGravity(android.view.Gravity.CENTER);
+        gameplayGame.setGravity(Gravity.CENTER);
         gameplayGame.setMaxLines(2);
         gameplayGame.setEllipsize(TextUtils.TruncateAt.END);
         gameplayGame.setPadding(0, dp(4), 0, dp(2));
         center.addView(gameplayGame);
         gameplayPad = text("", 10, MUTED, false);
-        gameplayPad.setGravity(android.view.Gravity.CENTER);
+        gameplayPad.setGravity(Gravity.CENTER);
         center.addView(gameplayPad);
         gameplayEcho = text("", 22, STEAM_BLUE, true);
         gameplayEcho.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        gameplayEcho.setGravity(android.view.Gravity.CENTER);
-        center.addView(gameplayEcho, new LinearLayout.LayoutParams(-1, dp(30)));
+        gameplayEcho.setGravity(Gravity.CENTER);
+        center.addView(gameplayEcho, new LinearLayout.LayoutParams(-1, dp(18)));
         perfStrip = text("", 10, MUTED, false);
-        perfStrip.setGravity(android.view.Gravity.CENTER);
+        perfStrip.setGravity(Gravity.CENTER);
         perfStrip.setSingleLine(true);
         perfStripGraph = new GraphView(this);
         boolean stripOn = prefs().getBoolean("perf_strip", true);
@@ -684,38 +743,54 @@ public final class MainActivity extends Activity implements SensorEventListener 
         perfStripGraph.setVisibility(stripOn ? View.VISIBLE : View.GONE);
         center.addView(perfStrip);
         center.addView(perfStripGraph, new LinearLayout.LayoutParams(-1, dp(24)));
+        gameplayAch = text("", 10, MUTED, false);
+        gameplayAch.setGravity(Gravity.CENTER);
+        gameplayAch.setSingleLine(true);
+        gameplayAch.setVisibility(View.GONE);
+        center.addView(gameplayAch);
+        gameplayAchBar = achievementBar();
+        gameplayAchBar.setVisibility(View.GONE);
+        center.addView(gameplayAchBar, new LinearLayout.LayoutParams(-1, dp(6)));
         startPerfPolling();
 
         LinearLayout keysSteam = tileRow();
-        addQuickKey(keysSteam, "🎮", "STEAM", STEAM_BLUE,
+        addQuickKey(keysSteam, "gamepad-2", "STEAM", STEAM_BLUE,
                 () -> sender.sendAction("steam_menu"), this::pulseGuideButton);
-        center.addView(keysSteam, new LinearLayout.LayoutParams(-1, 0, 1.3f));
+        center.addView(keysSteam, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         java.util.List<Object[]> tiles = new java.util.ArrayList<>();
         if (prefs().getBoolean("qk_keys", true)) {
-            tiles.add(new Object[] {"⌨", "KEYS", Color.rgb(198, 120, 221),
+            tiles.add(new Object[] {"keyboard", "KEYS", Color.rgb(198, 120, 221),
                     (Runnable) this::toggleKeyboard});
         }
         if (prefs().getBoolean("qk_overlay", true)) {
-            tiles.add(new Object[] {"🗔", "OVERLAY", STEAM_BLUE, (Runnable) this::toggleSteamOverlay});
+            tiles.add(new Object[] {"layers", "LAYER", STEAM_BLUE, (Runnable) this::toggleSteamOverlay});
         }
         if (prefs().getBoolean("qk_shot", true)) {
-            tiles.add(new Object[] {"📸", "SHOT", Color.rgb(255, 179, 71),
+            tiles.add(new Object[] {"camera", "SHOT", Color.rgb(255, 179, 71),
                     (Runnable) this::showScreenshotPanel});
         }
         if (prefs().getBoolean("qk_guide", true)) {
-            tiles.add(new Object[] {"📖", "GUIDE", GOOD, (Runnable) this::loadCurrentGameGuides});
+            tiles.add(new Object[] {"book-open", "GUIDE", GOOD, (Runnable) this::loadCurrentGameGuides});
         }
         if (prefs().getBoolean("qk_replay", true)) {
-            tiles.add(new Object[] {"⏪", "REPLAY", Color.rgb(224, 108, 117),
-                    (Runnable) () -> showCapturePanel("Instant Replay", true)});
+            tiles.add(new Object[] {"rewind", "REPLAY", Color.rgb(224, 108, 117),
+                    (Runnable) this::openReplay});
         }
         if (prefs().getBoolean("qk_perf", true)) {
-            tiles.add(new Object[] {"📈", "PERF", Color.rgb(86, 204, 196),
+            tiles.add(new Object[] {"gauge", "PERF", Color.rgb(86, 204, 196),
                     (Runnable) this::togglePerfStrip});
         }
-        for (int index = 0; index < tiles.size(); index += 3) {
+        if (prefs().getBoolean("qk_fps", true)) {
+            tiles.add(new Object[] {"activity", "FPS", Color.rgb(97, 175, 239),
+                    (Runnable) () -> sender.sendAction("perf_overlay")});
+        }
+        for (int index = 0; index < tiles.size(); index += 4) {
             LinearLayout row = tileRow();
-            for (int column = index; column < Math.min(index + 3, tiles.size()); column++) {
+            for (int column = index; column < index + 4; column++) {
+                if (column >= tiles.size()) {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1.0f));
+                    continue;
+                }
                 Object[] tile = tiles.get(column);
                 addQuickKey(row, (String) tile[0], (String) tile[1], (Integer) tile[2],
                         (Runnable) tile[3]);
@@ -766,7 +841,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         keyboardPanel.setPadding(dp(8), dp(6), dp(8), dp(6));
         keyboardPanel.setVisibility(View.GONE);
         frame.addView(keyboardPanel, new FrameLayout.LayoutParams(
-                -1, dp(236), android.view.Gravity.BOTTOM));
+                -1, dp(236), Gravity.BOTTOM));
         return frame;
     }
 
@@ -810,7 +885,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             top.add(new String[]{"-", "minus", "1"});
             top.add(new String[]{"=", "equal", "1"});
         }
-        top.add(new String[]{"⌫", "backspace", "1.6"});
+        top.add(new String[]{"@delete", "backspace", "1.6"});
         addKeyRow(top);
 
         java.util.List<String[]> second = new java.util.ArrayList<>();
@@ -841,17 +916,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
         fourth.add(new String[]{",", "comma", "1"});
         fourth.add(new String[]{".", "period", "1"});
         fourth.add(new String[]{"/", "slash", "1"});
-        fourth.add(new String[]{"↑", "up", "1.2"});
+        fourth.add(new String[]{"@arrow-up", "up", "1.2"});
         addKeyRow(fourth);
 
         java.util.List<String[]> bottom = new java.util.ArrayList<>();
         bottom.add(new String[]{"Alt", "alt", "1.5"});
         bottom.add(new String[]{"Del", "delete", "1.2"});
         bottom.add(new String[]{"Space", "space", "6"});
-        bottom.add(new String[]{"←", "left", "1.2"});
-        bottom.add(new String[]{"↓", "down", "1.2"});
-        bottom.add(new String[]{"→", "right", "1.2"});
-        bottom.add(new String[]{"✕", "hide", "1.5"});
+        bottom.add(new String[]{"@arrow-left", "left", "1.2"});
+        bottom.add(new String[]{"@arrow-down", "down", "1.2"});
+        bottom.add(new String[]{"@arrow-right", "right", "1.2"});
+        bottom.add(new String[]{"@chevron-down", "hide", "1.5"});
         addKeyRow(bottom);
     }
 
@@ -866,9 +941,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (kbShift && !modifier && label.length() == 1) {
                 label = shiftedLabel(label);
             }
-            TextView view = text(label, 12, active ? Color.WHITE : TEXT, true);
-            view.setGravity(android.view.Gravity.CENTER);
-            view.setBackground(pressable(active ? Color.rgb(44, 98, 148) : CARD,
+            View view;
+            if (label.startsWith("@")) {
+                view = iconView(label.substring(1), active ? Color.WHITE : TEXT, dp(6));
+            } else {
+                TextView caption = text(label, 12, active ? Color.WHITE : TEXT, true);
+                caption.setGravity(Gravity.CENTER);
+                view = caption;
+            }
+            view.setBackground(pressable(active ? ACTIVE_TAB : CARD,
                     CARD_PRESSED, dp(6)));
             view.setClickable(true);
             view.setOnClickListener(clicked -> {
@@ -952,7 +1033,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             Runnable action, Runnable longAction) {
         LinearLayout key = new LinearLayout(this);
         key.setOrientation(LinearLayout.VERTICAL);
-        key.setGravity(android.view.Gravity.CENTER);
+        key.setGravity(Gravity.CENTER);
         key.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
         key.setClickable(true);
         if (longAction != null) {
@@ -968,42 +1049,178 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             action.run();
         });
-        TextView glyph = text(icon, 20, accent, false);
-        glyph.setGravity(android.view.Gravity.CENTER);
-        key.addView(glyph);
-        TextView caption = text(title, 9, TEXT, true);
-        caption.setGravity(android.view.Gravity.CENTER);
+        key.addView(iconView(icon, accent, dp(2)), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView caption = text(title, 8, TEXT, true);
+        caption.setSingleLine(true);
+        caption.setGravity(Gravity.CENTER);
         key.addView(caption);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
         params.setMargins(dp(3), dp(3), dp(3), dp(3));
         row.addView(key, params);
     }
 
-    private String notesKey() {
-        return currentGame.isEmpty() ? "steam_notes" : "notes:" + currentGame;
+    private String notesGameName() {
+        return notesGame.isEmpty() ? "General" : notesGame;
     }
 
     private void loadNotes() {
-        if (notesField != null) {
-            notesField.setText(getPreferences(MODE_PRIVATE).getString(notesKey(), ""));
+        if (notesFollowGame) {
+            notesGame = currentGame;
         }
+        refreshNotes();
+    }
+
+    private void refreshNotes() {
+        if (noteBody == null) {
+            return;
+        }
+        java.util.List<NotesStore.Note> shown = renderNoteLists();
+        boolean stillShown = false;
+        for (NotesStore.Note note : shown) {
+            stillShown |= activeNote != null && note.id.equals(activeNote.id);
+        }
+        if (!stillShown) {
+            activeNote = shown.isEmpty() ? null : shown.get(0);
+            renderNoteLists();
+        }
+        notesLoading = true;
+        boolean has = activeNote != null;
+        noteTitle.setEnabled(has);
+        noteTags.setEnabled(has);
+        noteBody.setEnabled(has);
+        noteTitle.setText(has ? activeNote.title : "");
+        noteTags.setText(has ? joinTags(activeNote.tags) : "");
+        noteBody.setText(has ? activeNote.body : "");
+        noteBody.setHint(has ? "Quest step, puzzle code, build idea..."
+                : "No notes for " + notesGameName() + " yet. Tap NEW to add one.");
+        notesLoading = false;
+    }
+
+    /** Redraws the tag chips and note list without touching the text being edited. */
+    private java.util.List<NotesStore.Note> renderNoteLists() {
+        notesGameButton.setText(notesGameName().toUpperCase(java.util.Locale.ROOT));
+        java.util.List<String> tags = notesStore.tags(notesGame);
+        if (!notesTag.isEmpty() && !tags.contains(notesTag)) {
+            notesTag = "";
+        }
+        notesTagRow.removeAllViews();
+        notesTagRow.addView(tagChip("ALL", notesTag.isEmpty(), () -> {
+            notesTag = "";
+            refreshNotes();
+        }));
+        for (String tag : tags) {
+            notesTagRow.addView(tagChip("#" + tag, tag.equals(notesTag), () -> {
+                notesTag = tag;
+                refreshNotes();
+            }));
+        }
+        java.util.List<NotesStore.Note> shown = new java.util.ArrayList<>();
+        for (NotesStore.Note note : notesStore.list(notesGame)) {
+            boolean editing = activeNote != null && note.id.equals(activeNote.id);
+            if (notesTag.isEmpty() || note.tags.contains(notesTag) || editing) {
+                shown.add(note);
+            }
+        }
+        notesListBox.removeAllViews();
+        for (NotesStore.Note note : shown) {
+            boolean selected = activeNote != null && note.id.equals(activeNote.id);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            row.setBackground(roundRect(selected ? ACTIVE_TAB : CARD, dp(8)));
+            row.addView(text(note.title.isEmpty() ? "Untitled" : note.title, 13,
+                    selected ? Color.WHITE : TEXT, true));
+            StringBuilder line = new StringBuilder();
+            for (String tag : note.tags) {
+                line.append('#').append(tag).append("  ");
+            }
+            if (line.length() > 0) {
+                row.addView(text(line.toString().trim(), 10,
+                        selected ? Color.argb(210, 255, 255, 255) : MUTED, false));
+            }
+            row.setOnClickListener(view -> {
+                activeNote = note;
+                refreshNotes();
+            });
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+            rowParams.setMargins(0, 0, 0, dp(5));
+            notesListBox.addView(row, rowParams);
+        }
+        return shown;
+    }
+
+    private String joinTags(java.util.List<String> tags) {
+        StringBuilder out = new StringBuilder();
+        for (String tag : tags) {
+            out.append(out.length() == 0 ? "" : ", ").append(tag);
+        }
+        return out.toString();
+    }
+
+    private TextView tagChip(String label, boolean selected, Runnable action) {
+        TextView chip = text(label, 11, selected ? Color.WHITE : MUTED, true);
+        chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        chip.setBackground(roundRect(selected ? ACTIVE_TAB : CARD, dp(12)));
+        chip.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMargins(0, 0, dp(6), 0);
+        chip.setLayoutParams(params);
+        return chip;
+    }
+
+    private void saveActiveNote() {
+        if (notesLoading || activeNote == null) {
+            return;
+        }
+        activeNote.title = noteTitle.getText().toString();
+        activeNote.body = noteBody.getText().toString();
+        activeNote.tags = NotesStore.parseTags(noteTags.getText().toString());
+        activeNote.updated = System.currentTimeMillis();
+        notesStore.save(notesGame, activeNote);
+        renderNoteLists();
+    }
+
+    private void pickNotesGame() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<String> values = new java.util.ArrayList<>();
+        if (!currentGame.isEmpty()) {
+            names.add("Follow the running game: " + currentGame);
+            values.add(currentGame);
+        }
+        names.add("General");
+        values.add("");
+        for (String game : notesStore.games()) {
+            if (!game.isEmpty() && !game.equals(currentGame)) {
+                names.add(game);
+                values.add(game);
+            }
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Notes for")
+                .setItems(names.toArray(new String[0]), (dialog, which) -> {
+                    notesGame = values.get(which);
+                    notesFollowGame = !currentGame.isEmpty() && notesGame.equals(currentGame);
+                    notesTag = "";
+                    activeNote = null;
+                    refreshNotes();
+                }).show();
     }
 
     private View createHomePage() {
         LinearLayout page = pageLayout();
         LinearLayout rowOne = tileRow();
-        addTile(rowOne, tile("🎮", "STEAM MENU", "Open the Steam overlay", STEAM_BLUE,
+        addTile(rowOne, tile("gamepad-2", "STEAM MENU", "Open the Steam overlay", STEAM_BLUE,
                 () -> {
                     sender.sendAction("steam_menu");
                     companionStatus.setText("Steam Menu sent to the host");
                 }));
-        addTile(rowOne, tile("📸", "SCREENSHOT", "Capture, then save or delete",
+        addTile(rowOne, tile("camera", "SCREENSHOT", "Capture, then save or delete",
                 Color.rgb(255, 179, 71), this::showScreenshotPanel));
         page.addView(rowOne, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         LinearLayout rowTwo = tileRow();
-        addTile(rowTwo, tile("⏪", "INSTANT REPLAY", "Rewind the last 30 seconds",
-                Color.rgb(224, 108, 117), () -> showCapturePanel("Instant Replay", true)));
-        addTile(rowTwo, tile("📖", "GUIDES & WIKIS", "Walkthroughs for this game",
+        addTile(rowTwo, tile("rewind", "INSTANT REPLAY", "Rewind the last 30 seconds",
+                Color.rgb(224, 108, 117), this::openReplay));
+        addTile(rowTwo, tile("book-open", "GUIDES & WIKIS", "Walkthroughs for this game",
                 GOOD, this::loadCurrentGameGuides));
         page.addView(rowTwo, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         return page;
@@ -1011,30 +1228,99 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createNotesPage() {
         LinearLayout page = pageLayout();
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView hint = text("Autosaved on this phone, one note per game", 11, MUTED, false);
-        head.addView(hint, new LinearLayout.LayoutParams(0, -2, 1.0f));
-        Button clear = new Button(this);
-        clear.setText("CLEAR");
-        styleSecondaryButton(clear);
-        clear.setOnClickListener(view -> {
-            notesField.setText("");
-            companionStatus.setText("Note cleared");
-        });
-        head.addView(clear, new LinearLayout.LayoutParams(dp(110), dp(40)));
-        page.addView(head, new LinearLayout.LayoutParams(-1, dp(44)));
+        LinearLayout panes = new LinearLayout(this);
+        page.addView(panes, new LinearLayout.LayoutParams(-1, -1));
 
-        notesField = new EditText(this);
-        notesField.setHint("Quest step, puzzle code, build idea...");
-        notesField.setGravity(android.view.Gravity.TOP);
-        notesField.setTextColor(TEXT);
-        notesField.setHintTextColor(Color.rgb(117, 130, 143));
-        setTextSize(notesField, 14);
-        notesField.setPadding(dp(14), dp(12), dp(14), dp(12));
-        notesField.setBackground(roundRect(CARD, dp(12)));
-        notesField.setText(getPreferences(MODE_PRIVATE).getString(notesKey(), ""));
-        notesField.addTextChangedListener(new TextWatcher() {
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setPadding(0, 0, dp(8), 0);
+        panes.addView(left, new LinearLayout.LayoutParams(0, -1, 0.9f));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        notesGameButton = new Button(this);
+        notesGameButton.setSingleLine(true);
+        notesGameButton.setEllipsize(TextUtils.TruncateAt.END);
+        styleSecondaryButton(notesGameButton);
+        android.graphics.drawable.Drawable chevron = icon("chevron-down", TEXT);
+        chevron.setBounds(0, 0, dp(14), dp(14));
+        notesGameButton.setCompoundDrawablesRelative(null, null, chevron, null);
+        notesGameButton.setOnClickListener(view -> pickNotesGame());
+        top.addView(notesGameButton, new LinearLayout.LayoutParams(0, dp(40), 1.0f));
+        Button add = new Button(this);
+        add.setText("NEW");
+        stylePrimaryButton(add);
+        add.setOnClickListener(view -> {
+            activeNote = notesStore.create(notesGame);
+            if (!notesTag.isEmpty()) {
+                activeNote.tags.add(notesTag);
+                notesStore.save(notesGame, activeNote);
+            }
+            refreshNotes();
+            noteTitle.requestFocus();
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(dp(80), dp(40));
+        addParams.setMargins(dp(6), 0, 0, 0);
+        top.addView(add, addParams);
+        left.addView(top, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        android.widget.HorizontalScrollView tagScroll = new android.widget.HorizontalScrollView(this);
+        tagScroll.setHorizontalScrollBarEnabled(false);
+        notesTagRow = new LinearLayout(this);
+        notesTagRow.setPadding(0, dp(6), 0, dp(6));
+        tagScroll.addView(notesTagRow);
+        left.addView(tagScroll, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        ScrollView listScroll = new ScrollView(this);
+        notesListBox = new LinearLayout(this);
+        notesListBox.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(notesListBox, new LinearLayout.LayoutParams(-1, -2));
+        left.addView(listScroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        panes.addView(right, new LinearLayout.LayoutParams(0, -1, 1.5f));
+
+        noteTitle = noteField("Section title", true);
+        right.addView(noteTitle, new LinearLayout.LayoutParams(-1, dp(44)));
+        noteTags = noteField("Tags, separated by commas (quest, boss, build)", true);
+        LinearLayout.LayoutParams tagsParams = new LinearLayout.LayoutParams(-1, dp(40));
+        tagsParams.setMargins(0, dp(6), 0, 0);
+        right.addView(noteTags, tagsParams);
+        noteBody = noteField("", false);
+        noteBody.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(-1, 0, 1.0f);
+        bodyParams.setMargins(0, dp(6), 0, 0);
+        right.addView(noteBody, bodyParams);
+        Button delete = new Button(this);
+        delete.setText("DELETE THIS SECTION");
+        styleSecondaryButton(delete);
+        delete.setOnClickListener(view -> {
+            if (activeNote != null) {
+                notesStore.delete(notesGame, activeNote.id);
+                activeNote = null;
+                refreshNotes();
+                companionStatus.setText("Section deleted");
+            }
+        });
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(-1, dp(38));
+        deleteParams.setMargins(0, dp(6), 0, 0);
+        right.addView(delete, deleteParams);
+        notesGame = currentGame;
+        refreshNotes();
+        return page;
+    }
+
+    private EditText noteField(String hint, boolean singleLine) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setSingleLine(singleLine);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(MUTED);
+        setTextSize(field, singleLine ? 13 : 14);
+        field.setPadding(dp(12), dp(8), dp(12), dp(8));
+        field.setBackground(roundRect(CARD, dp(10)));
+        field.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
             }
@@ -1045,20 +1331,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
             @Override
             public void afterTextChanged(Editable s) {
-                getPreferences(MODE_PRIVATE).edit()
-                        .putString(notesKey(), s.toString()).apply();
+                saveActiveNote();
             }
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
-        params.setMargins(0, dp(6), 0, 0);
-        page.addView(notesField, params);
-        return page;
+        return field;
     }
 
     private View createGamesPage() {
         LinearLayout page = pageLayout();
         LinearLayout head = new LinearLayout(this);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         gamesSearch = new EditText(this);
         gamesSearch.setHint("Search installed games");
         gamesSearch.setSingleLine(true);
@@ -1140,7 +1422,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             boolean running = game.optBoolean("running");
             LinearLayout row = new LinearLayout(this);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(8), 0, dp(16), 0);
             row.setClickable(true);
             row.setBackground(pressable(running ? ACTIVE_TAB : CARD, CARD_PRESSED, dp(10)));
@@ -1289,7 +1571,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View createFriendsPage() {
         LinearLayout page = pageLayout();
         LinearLayout head = new LinearLayout(this);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(text("Tap a friend to open their chat in Steam on the PC", 11, MUTED, false),
                 new LinearLayout.LayoutParams(0, -2, 1.0f));
         Button chat = new Button(this);
@@ -1338,7 +1620,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 continue;
             }
             LinearLayout row = new LinearLayout(this);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10), 0, dp(16), 0);
             row.setClickable(true);
             row.setBackground(pressable(CARD, CARD_PRESSED, dp(10)));
@@ -1416,7 +1698,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
         LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText input = new EditText(this);
         input.setHint("Message " + name);
         input.setSingleLine(true);
@@ -1524,7 +1806,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             bubble.setPadding(dp(14), dp(8), dp(14), dp(8));
             bubble.setBackground(roundRect(mine ? ACTIVE_TAB : CARD, dp(14)));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-            params.gravity = mine ? android.view.Gravity.END : android.view.Gravity.START;
+            params.gravity = mine ? Gravity.END : Gravity.START;
             params.setMargins(mine ? dp(120) : 0, dp(3), mine ? 0 : dp(120), dp(3));
             log.addView(bubble, params);
         }
@@ -1575,7 +1857,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         page.addView(sectionLabel("SESSION TIMER"));
         timerText = text("00:00:00", 36, TEXT, true);
         timerText.setTypeface(Typeface.MONOSPACE);
-        timerText.setGravity(android.view.Gravity.CENTER);
+        timerText.setGravity(Gravity.CENTER);
         timerText.setBackground(roundRect(CARD, dp(12)));
         page.addView(timerText, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         LinearLayout buttons = new LinearLayout(this);
@@ -1609,10 +1891,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         controllerState.setBackground(roundRect(CARD, dp(12)));
         page.addView(controllerState, new LinearLayout.LayoutParams(-1, 0, 0.8f));
         LinearLayout row = tileRow();
-        addTile(row, tile("📱", "GYRO", "Sensor status", STEAM_BLUE, this::showGyroStatus));
-        addTile(row, tile("🔘", "BUTTON MAP", "What is forwarded",
+        addTile(row, tile("smartphone", "GYRO", "Sensor status", STEAM_BLUE, this::showGyroStatus));
+        addTile(row, tile("circle-dot", "BUTTON MAP", "What is forwarded",
                 Color.rgb(255, 179, 71), this::showButtonMapping));
-        addTile(row, tile("🔀", "A/B LAYOUT", "Swap for Nintendo-style pads",
+        addTile(row, tile("shuffle", "A/B LAYOUT", "Swap for Nintendo-style pads",
                 GOOD, () -> {
                     nintendoLayout = !nintendoLayout;
                     getPreferences(MODE_PRIVATE).edit()
@@ -1758,10 +2040,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         if (perfStrip != null) {
             float[] gpu = series(samples, "gpu");
-            perfStrip.setText("FPS " + latestValue(fps, "")
-                    + "  ·  CPU " + latestValue(series(samples, "cpu_temp"), "°")
-                    + "  ·  GPU " + latestValue(series(samples, "gpu_temp"), "°")
-                    + " " + latestValue(gpu, "%"));
+            String cpuLoad = latestValue(series(samples, "cpu"), "%");
+            String cpuTemp = latestValue(series(samples, "cpu_temp"), "°");
+            perfStrip.setText((hasData(fps) ? "FPS " + latestValue(fps, "") + "  ·  " : "")
+                    + "CPU " + cpuLoad + " " + cpuTemp
+                    + "  ·  GPU " + latestValue(gpu, "%") + " "
+                    + latestValue(series(samples, "gpu_temp"), "°"));
             boolean showFps = hasData(fps);
             perfStripGraph.setData(showFps ? fps : gpu, showFps ? GOOD : STEAM_BLUE,
                     showFps ? 0f : 100f);
@@ -1795,7 +2079,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         box.setPadding(dp(10), dp(8), dp(10), dp(8));
         box.setBackground(roundRect(CARD, dp(10)));
         LinearLayout head = new LinearLayout(this);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(text(title, 9, MUTED, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
         card.value = text("—", 18, color, true);
         head.addView(card.value);
@@ -1822,7 +2106,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private LinearLayout optionRow(String title, String detail) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(8), dp(14), dp(8));
         row.setBackground(roundRect(CARD, dp(10)));
         LinearLayout labels = new LinearLayout(this);
@@ -1861,7 +2145,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             int min, int max, String suffix) {
         LinearLayout row = optionRow(title, "");
         TextView value = text("", 12, STEAM_BLUE, true);
-        value.setGravity(android.view.Gravity.END);
+        value.setGravity(Gravity.END);
         SeekBar bar = new SeekBar(this);
         bar.setMax(max - min);
         int current = prefs().getInt(key, fallback);
@@ -1888,6 +2172,52 @@ public final class MainActivity extends Activity implements SensorEventListener 
         row.addView(bar, new LinearLayout.LayoutParams(dp(200), -2));
         row.addView(value, new LinearLayout.LayoutParams(dp(54), -2));
         addOptionRow(parent, row);
+    }
+
+    private void addThemePicker(LinearLayout page) {
+        String selected = currentTheme.id;
+        String group = "";
+        LinearLayout row = null;
+        for (Theme theme : Theme.ALL) {
+            if (!theme.group.equals(group)) {
+                group = theme.group;
+                TextView label = text(group.equals("COLORS") ? "Colors" : "Game inspired", 11, MUTED, true);
+                label.setPadding(dp(4), dp(10), 0, dp(4));
+                page.addView(label);
+                row = null;
+            }
+            if (row == null || row.getChildCount() == 4) {
+                row = new LinearLayout(this);
+                page.addView(row, new LinearLayout.LayoutParams(-1, dp(92)));
+            }
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.VERTICAL);
+            chip.setGravity(Gravity.CENTER);
+            boolean active = theme.id.equals(selected);
+            GradientDrawable border = roundRect(theme.bg, dp(8));
+            border.setStroke(dp(active ? 3 : 1), active ? theme.accent : theme.card);
+            chip.setBackground(border);
+            android.view.View swatch = new View(this);
+            swatch.setBackground(theme.sprite == null
+                    ? roundRect(theme.accent, dp(10))
+                    : new Theme.SpriteDrawable(theme, dp(3), 255, false));
+            chip.addView(swatch, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            TextView name = text(theme.name, 10, theme.text, true);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, dp(4), 0, 0);
+            chip.addView(name);
+            chip.setOnClickListener(view -> {
+                prefs().edit().putString("theme", theme.id).apply();
+                recreate();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            row.addView(chip, params);
+        }
+        TextView note = text("Game themes are fan-made colour palettes with original sprites, "
+                + "not official artwork.", 10, MUTED, false);
+        note.setPadding(dp(4), dp(8), dp(4), dp(4));
+        page.addView(note);
     }
 
     private View createOptionsPage() {
@@ -1923,6 +2253,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         refreshUpdateViews();
         addToggle(page, "Check for updates when the app opens", "", "auto_check", true, null);
 
+        page.addView(sectionLabel("THEME"));
+        addThemePicker(page);
+
         page.addView(sectionLabel("GAMEPLAY SCREEN"));
         addSlider(page, "Mouse pad speed", "pointer_speed", 100, 40, 250, "%");
         addSlider(page, "Scroll pad speed", "scroll_speed", 100, 40, 250, "%");
@@ -1936,6 +2269,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         addToggle(page, "Screenshot", "", "qk_shot", true, null);
         addToggle(page, "Game guide", "", "qk_guide", true, null);
         addToggle(page, "Instant replay", "", "qk_replay", true, null);
+        addToggle(page, "Steam FPS overlay", "Sends Ctrl+F10 to show or hide Steam's performance monitor",
+                "qk_fps", true, null);
         addToggle(page, "Performance strip button", "", "qk_perf", true, null);
 
         page.addView(sectionLabel("CONTROLLER"));
@@ -1984,8 +2319,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         if (optionsButton != null) {
             boolean pending = appRelease != null || bridgeUpdateAvailable;
-            optionsButton.setText(pending ? "⚙•" : "⚙");
-            optionsButton.setTextColor(pending ? STEAM_GREEN : TEXT);
+            optionsButton.setImageDrawable(icon("settings", pending ? STEAM_GREEN : TEXT));
         }
     }
 
@@ -2130,6 +2464,45 @@ public final class MainActivity extends Activity implements SensorEventListener 
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private void applyTheme(Theme theme) {
+        STEAM_BLUE = theme.accent;
+        BG = theme.bg;
+        BG_DEEP = theme.bgDeep;
+        TEXT = theme.text;
+        MUTED = theme.muted();
+        CARD = theme.card;
+        CARD_PRESSED = theme.cardPressed();
+        ACTIVE_TAB = theme.activeTab();
+        currentTheme = theme;
+    }
+
+    private android.graphics.drawable.Drawable backdrop(int color) {
+        if (currentTheme == null || currentTheme.sprite == null) {
+            return new android.graphics.drawable.ColorDrawable(color);
+        }
+        return new LayerDrawable(new android.graphics.drawable.Drawable[] {
+                new android.graphics.drawable.ColorDrawable(color),
+                new Theme.SpriteDrawable(currentTheme, dp(5), 26, true)});
+    }
+
+    private android.graphics.drawable.Drawable icon(String name, int color) {
+        int id = getResources().getIdentifier(
+                "ic_" + name.replace('-', '_'), "drawable", getPackageName());
+        android.graphics.drawable.Drawable drawable = id == 0
+                ? new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                : getDrawable(id).mutate();
+        drawable.setTint(color);
+        return drawable;
+    }
+
+    private android.widget.ImageView iconView(String name, int color, int padding) {
+        android.widget.ImageView view = new android.widget.ImageView(this);
+        view.setImageDrawable(icon(name, color));
+        view.setPadding(padding, padding, padding, padding);
+        view.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        return view;
+    }
+
     private TextView text(String value, float size, int color, boolean bold) {
         TextView view = new TextView(this);
         view.setText(value);
@@ -2162,7 +2535,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View tile(String icon, String title, String subtitle, int accent, Runnable action) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(android.view.Gravity.CENTER);
+        tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(10), dp(8), dp(10), dp(8));
         tile.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
         tile.setClickable(true);
@@ -2170,28 +2543,31 @@ public final class MainActivity extends Activity implements SensorEventListener 
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             action.run();
         });
-        TextView badge = text(icon, 20, TEXT, false);
-        badge.setGravity(android.view.Gravity.CENTER);
+        android.widget.ImageView badge = iconView(icon, accent, dp(16));
         badge.setBackground(roundRect(Color.argb(60, Color.red(accent),
                 Color.green(accent), Color.blue(accent)), dp(14)));
         tile.addView(badge, new LinearLayout.LayoutParams(dp(60), dp(60)));
         TextView heading = text(title, 13, TEXT, true);
-        heading.setGravity(android.view.Gravity.CENTER);
+        heading.setGravity(Gravity.CENTER);
         heading.setPadding(0, dp(8), 0, 0);
         tile.addView(heading);
         TextView caption = text(subtitle, 10, MUTED, false);
-        caption.setGravity(android.view.Gravity.CENTER);
+        caption.setGravity(Gravity.CENTER);
         tile.addView(caption);
         return tile;
     }
 
-    private Button pageButton(String label, int page, ViewFlipper pages) {
+    private Button pageButton(String iconName, String label, int page, ViewFlipper pages) {
         Button button = new Button(this);
         button.setText(label);
+        android.graphics.drawable.Drawable railIcon = icon(iconName, MUTED);
+        railIcon.setBounds(0, 0, dp(18), dp(18));
+        button.setCompoundDrawablesRelative(railIcon, null, null, null);
+        button.setCompoundDrawablePadding(dp(10));
         setTextSize(button, 11);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         button.setPadding(dp(12), 0, dp(8), 0);
         pageTabs[page] = button;
         button.setOnClickListener(view -> {
@@ -2200,6 +2576,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
             perfPageVisible = page == 6;
             if (perfPageVisible) {
                 startPerfPolling();
+            }
+            achPageVisible = page == 8;
+            if (achPageVisible) {
+                loadAchievements();
+                startAchPolling();
+            }
+            if (page == 7) {
+                refreshGallery();
             }
             if (page == 1) {
                 loadGames();
@@ -2221,15 +2605,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             boolean selected = index == selectedPage;
             tab.setTextColor(selected ? Color.WHITE : MUTED);
+            if (tab.getCompoundDrawablesRelative()[0] != null) {
+                tab.getCompoundDrawablesRelative()[0].setTint(selected ? Color.WHITE : MUTED);
+            }
             if (selected) {
                 GradientDrawable fill = new GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[] {ACTIVE_TAB, Color.rgb(34, 55, 76)});
+                        new int[] {ACTIVE_TAB, CARD});
                 fill.setCornerRadius(dp(6));
                 GradientDrawable bar = roundRect(STEAM_BLUE, dp(2));
                 LayerDrawable layers = new LayerDrawable(new GradientDrawable[] {fill, bar});
                 layers.setLayerInset(1, 0, dp(8), 0, dp(8));
-                layers.setLayerGravity(1, android.view.Gravity.START);
+                layers.setLayerGravity(1, Gravity.START);
                 layers.setLayerWidth(1, dp(4));
                 tab.setBackground(layers);
             } else {
@@ -2333,142 +2720,227 @@ public final class MainActivity extends Activity implements SensorEventListener 
         showFullscreenDialog(dialog);
     }
 
-    private void showCapturePanel(String title, boolean replay) {
+    private void showReplayPanel() {
         Dialog dialog = new PadDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = dialogShell(title.toUpperCase() + "  /  MUSLEY");
+        LinearLayout shell = dialogShell("INSTANT REPLAY  /  MUSELY");
 
         TextView state = new TextView(this);
-        state.setText(replay
-                ? "Instant replay preview  •  host capture stream"
-                : "Screenshot requested  •  latest host capture preview");
+        state.setText("Loading the last 30 seconds from Steam's recording...");
         state.setTextColor(STEAM_BLUE);
         setTextSize(state, 13);
         state.setPadding(16, 12, 16, 12);
         shell.addView(state);
 
         String bridgeHost = bridgeHost();
-        VideoView replayVideo = null;
-        MjpegView livePreview = null;
-        SeekBar timeline = null;
-        Button playPause = null;
-        if (replay) {
-            replayVideo = new VideoView(this);
-            replayVideo.setBackgroundColor(Color.BLACK);
-            shell.addView(replayVideo, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-            timeline = new SeekBar(this);
-            timeline.setMax(1);
-            shell.addView(timeline, new LinearLayout.LayoutParams(-1, 64));
-            LinearLayout playback = new LinearLayout(this);
-            playback.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            playPause = new Button(this);
-            playPause.setText("PLAY");
-            styleSecondaryButton(playPause);
-            playback.addView(playPause, new LinearLayout.LayoutParams(0, 82, 1.0f));
-            shell.addView(playback);
-            if (!bridgeHost.isEmpty()) {
-                java.util.Map<String, String> authHeaders = new java.util.HashMap<>();
-                authHeaders.put("Authorization", "Bearer " + bridgeToken());
-                replayVideo.setVideoURI(Uri.parse(
-                        "http://" + bridgeHost + ":38128/replay/playback?seconds=30"),
-                        authHeaders);
-                VideoView video = replayVideo;
-                SeekBar scrubber = timeline;
-                Button toggle = playPause;
-                video.setOnPreparedListener(player -> {
-                    scrubber.setMax(Math.max(1, player.getDuration()));
-                    state.setText("Instant replay ready  •  last " + (player.getDuration() / 1000)
-                            + " seconds");
-                    toggle.setText("PLAY");
-                });
-                video.setOnCompletionListener(player -> toggle.setText("PLAY"));
-                toggle.setOnClickListener(view -> {
-                    if (video.isPlaying()) {
-                        video.pause();
-                        toggle.setText("PLAY");
-                        sendReplayState(bridgeHost, true, video.getCurrentPosition());
-                    } else {
-                        video.start();
-                        toggle.setText("PAUSE");
-                        sendReplayState(bridgeHost, false, video.getCurrentPosition());
-                    }
-                });
-                scrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                    @Override
-                    public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                        if (fromUser) {
-                            video.seekTo(progress);
-                        }
-                    }
+        Runnable[] reloadClips = new Runnable[1];
+        LinearLayout content = new LinearLayout(this);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        VideoView video = new VideoView(this);
+        left.addView(video, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        SeekBar scrubber = new SeekBar(this);
+        scrubber.setMax(1);
+        left.addView(scrubber, new LinearLayout.LayoutParams(-1, 64));
+        Button toggle = new Button(this);
+        toggle.setText("PLAY");
+        styleSecondaryButton(toggle);
+        content.addView(left, new LinearLayout.LayoutParams(0, -1, 1.0f));
 
-                    @Override
-                    public void onStartTrackingTouch(SeekBar bar) {
-                        if (video.isPlaying()) {
-                            video.pause();
-                            toggle.setText("PLAY");
-                        }
-                    }
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(12), 0, 0, 0);
+        right.addView(sectionLabel("CLIPS"));
+        android.widget.ScrollView clipScroll = new android.widget.ScrollView(this);
+        LinearLayout clipList = new LinearLayout(this);
+        clipList.setOrientation(LinearLayout.VERTICAL);
+        clipScroll.addView(clipList, new android.view.ViewGroup.LayoutParams(-1, -2));
+        right.addView(clipScroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        content.addView(right, new LinearLayout.LayoutParams(dp(260), -1));
+        shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
-                    @Override
-                    public void onStopTrackingTouch(SeekBar bar) {
-                        sendReplayState(bridgeHost, true, video.getCurrentPosition());
-                    }
-                });
-            } else {
-                state.setText("Connect to a bridge to load the instant replay.");
-                playPause.setEnabled(false);
+        java.util.function.Consumer<java.io.File> playFile = file -> {
+            video.setVideoPath(file.getPath());
+            video.setOnPreparedListener(player -> {
+                scrubber.setMax(Math.max(1, player.getDuration()));
+                state.setText(displayName(file));
+                player.start();
+                toggle.setText("PAUSE");
+            });
+        };
+        java.util.function.Consumer<String> openClip = clipId -> {
+            java.io.File saved = savedSteamClip(clipId);
+            if (saved != null) {
+                playFile.accept(saved);
+                return;
             }
+            state.setText("Preparing the clip on your PC. Long clips can take a minute...");
+            new Thread(() -> {
+                java.io.File file = null;
+                try {
+                    file = downloadSteamClip(bridgeHost, clipId);
+                } catch (Exception ignored) {
+                    // The status line explains the failure.
+                }
+                java.io.File done = file;
+                runOnUiThread(() -> {
+                    if (done == null) {
+                        state.setText("Couldn't fetch that clip from the PC.");
+                        return;
+                    }
+                    refreshGallery();
+                    playFile.accept(done);
+                    reloadClips[0].run();
+                });
+            }).start();
+        };
+        reloadClips[0] = () -> new Thread(() -> {
+            java.util.List<String[]> clips = new java.util.ArrayList<>();
+            try {
+                org.json.JSONArray array = new org.json.JSONObject(new String(bridgeRequest(
+                        "http://" + bridgeHost + ":38129/api/clips", "GET", null, 6000)))
+                        .optJSONArray("clips");
+                for (int i = 0; array != null && i < array.length(); i++) {
+                    org.json.JSONObject item = array.getJSONObject(i);
+                    clips.add(new String[] {item.getString("id"), item.optString("stamp"),
+                            String.valueOf(Math.round(item.optDouble("seconds")))});
+                }
+            } catch (Exception ignored) {
+                // An empty list is shown below.
+            }
+            java.util.Set<String> linked = new java.util.HashSet<>();
+            for (String[] clip : clips) {
+                linked.add(prefs().getString("steamclip:" + clip[0], ""));
+            }
+            java.io.File[] local = mediaDir().listFiles((dir, name) ->
+                    name.toLowerCase(java.util.Locale.US).endsWith(".mp4") && !linked.contains(name));
+            if (local != null) {
+                java.util.Arrays.sort(local, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+            }
+            runOnUiThread(() -> {
+                knownClipIds.clear();
+                clipList.removeAllViews();
+                if (local != null) {
+                    for (java.io.File file : local) {
+                        TextView row = text(displayName(file), 12, TEXT, false);
+                        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+                        row.setMaxLines(2);
+                        row.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                        row.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
+                        row.setOnClickListener(view -> playFile.accept(file));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+                        params.setMargins(0, 0, 0, dp(6));
+                        clipList.addView(row, params);
+                    }
+                }
+                if (clips.isEmpty() && (local == null || local.length == 0)) {
+                    TextView empty = text("No clips yet. Tap TAKE CLIP during a game.",
+                            12, MUTED, false);
+                    empty.setPadding(dp(4), dp(8), dp(4), 0);
+                    clipList.addView(empty);
+                    return;
+                }
+                for (String[] clip : clips) {
+                    knownClipIds.add(clip[0]);
+                    clipList.addView(steamClipRow(bridgeHost, clip, openClip));
+                }
+            });
+        }).start();
+        if (!bridgeHost.isEmpty()) {
+            reloadClips[0].run();
+            state.setText("TAKE CLIP saves the last 30 seconds of Steam's recording. Clips you saved in Steam show on the right.");
         } else {
-            livePreview = new MjpegView(this, null);
-            livePreview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            shell.addView(livePreview, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-            if (!bridgeHost.isEmpty()) {
-                livePreview.start("http://" + bridgeHost + ":38128/capture.mjpg", bridgeToken());
-            } else {
-                state.setText("Connect to a bridge to view the capture stream.");
-            }
+            state.setText("Connect to a bridge to see your Steam clips.");
         }
+        video.setOnCompletionListener(player -> toggle.setText("PLAY"));
+        video.setOnErrorListener((player, what, extra) -> {
+            state.setText("Replay not available. Turn on Background Recording in Steam > "
+                    + "Settings > Game Recording, then play for a few seconds.");
+            return true;
+        });
+        toggle.setOnClickListener(view -> {
+            if (video.isPlaying()) {
+                video.pause();
+                toggle.setText("PLAY");
+            } else {
+                video.start();
+                toggle.setText("PAUSE");
+            }
+        });
+        scrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    video.seekTo(progress);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
+        });
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (!dialog.isShowing()) {
+                    return;
+                }
+                if (video.isPlaying()) {
+                    scrubber.setProgress(video.getCurrentPosition());
+                }
+                scrubber.postDelayed(this, 300);
+            }
+        };
+        scrubber.postDelayed(tick, 300);
 
         LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button save = new Button(this);
-        save.setText(replay ? "SAVE REPLAY" : "SAVE SCREENSHOT");
-        styleSecondaryButton(save);
-        save.setOnClickListener(view -> {
-            save.setText("SAVING...");
-            saveCurrentHostCapture(replay ? "replay" : "capture", save);
+        Button take = new Button(this);
+        take.setText("TAKE CLIP");
+        stylePrimaryButton(take);
+        take.setEnabled(!bridgeHost.isEmpty());
+        take.setOnClickListener(view -> {
+            take.setEnabled(false);
+            take.setText("SAVING CLIP...");
+            state.setText("Saving the last 30 seconds from Steam's recording...");
+            new Thread(() -> {
+                java.io.File clip = null;
+                try {
+                    clip = downloadReplay(bridgeHost);
+                } catch (Exception ignored) {
+                    // The status line explains the failure.
+                }
+                java.io.File saved = clip;
+                runOnUiThread(() -> {
+                    take.setEnabled(true);
+                    take.setText("TAKE CLIP");
+                    if (saved == null) {
+                        state.setText("Couldn't save a clip. Is Background Recording on in Steam?");
+                        return;
+                    }
+                    reloadClips[0].run();
+                    refreshGallery();
+                    playFile.accept(saved);
+                });
+            }).start();
         });
-        if (bridgeHost.isEmpty()) {
-            save.setEnabled(false);
-        }
-        actions.addView(save, new LinearLayout.LayoutParams(0, 90, 1.0f));
-        Button delete = new Button(this);
-        delete.setText("DELETE SAVED");
-        styleSecondaryButton(delete);
-        delete.setOnClickListener(view -> {
-            boolean hadCapture = latestSavedCapture != null;
-            deleteSavedCapture();
-            state.setText(hadCapture ? "Saved capture deleted" : "No saved capture to delete");
-        });
-        actions.addView(delete, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        actions.addView(toggle, new LinearLayout.LayoutParams(0, dp(52), 1.0f));
+        actions.addView(take, new LinearLayout.LayoutParams(0, dp(52), 2.0f));
         Button close = new Button(this);
         close.setText("CLOSE");
         styleSecondaryButton(close);
         close.setOnClickListener(view -> dialog.dismiss());
-        actions.addView(close, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        actions.addView(close, new LinearLayout.LayoutParams(0, dp(52), 1.0f));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
+        actionParams.bottomMargin = dp(24);
+        actions.setLayoutParams(actionParams);
         shell.addView(actions);
 
         dialog.setContentView(shell);
-        VideoView video = replayVideo;
-        MjpegView preview = livePreview;
-        dialog.setOnDismissListener(ignored -> {
-            if (preview != null) {
-                preview.stop();
-            }
-            if (video != null) {
-                video.stopPlayback();
-            }
-        });
+        dialog.setOnDismissListener(ignored -> video.stopPlayback());
         showFullscreenDialog(dialog);
     }
 
@@ -2530,19 +3002,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         String base = "http://" + bridgeHost + ":38129/api/screenshot";
         bridgeRequest(base, "POST", new byte[0], 15000);
         return bridgeRequest(base + "/latest", "GET", null, 10000);
-    }
-
-    private void sendReplayState(String bridgeHost, boolean paused, int positionMs) {
-        new Thread(() -> {
-            try {
-                byte[] body = ("{\"paused\":" + paused
-                        + ",\"position\":" + (positionMs / 1000.0) + "}").getBytes();
-                bridgeRequest("http://" + bridgeHost + ":38128/replay/state",
-                        "POST", body, 2000);
-            } catch (Exception ignored) {
-                // Playback remains local if the host state endpoint is unavailable.
-            }
-        }).start();
     }
 
     private void showScreenshotPanel() {
@@ -2621,47 +3080,727 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }).start();
     }
 
-    private void saveCurrentHostCapture(String prefix, Button saveButton) {
-        String bridgeHost = bridgeHost();
-        new Thread(() -> {
-            try {
-                boolean replay = "replay".equals(prefix);
-                byte[] bytes = replay
-                        ? bridgeRequest("http://" + bridgeHost
-                                + ":38128/replay/export?seconds=30", "GET", null, 45000)
-                        : captureHostScreenshot(bridgeHost);
-                latestSavedCapture = replay
-                        ? saveBytesToPhone(bytes, prefix, ".mp4")
-                        : saveBytesToPhone(bytes, prefix);
-                String saved = replay ? "SAVED REPLAY" : "SAVED SCREENSHOT";
-                runOnUiThread(() -> saveButton.setText(
-                        latestSavedCapture == null ? "SAVE FAILED" : saved));
-            } catch (Exception ignored) {
-                latestSavedCapture = null;
-                runOnUiThread(() -> saveButton.setText("SAVE FAILED"));
-            }
-        }).start();
-    }
-
     private java.io.File saveBytesToPhone(byte[] bytes, String prefix) {
         return saveBytesToPhone(bytes, prefix, ".png");
     }
 
     private java.io.File saveBytesToPhone(byte[] bytes, String prefix, String extension) {
         try {
-            java.io.File directory = new java.io.File(
-                    getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Musely");
-            if (!directory.exists() && !directory.mkdirs()) {
+            java.io.File output = newMediaFile(".mp4".equals(extension));
+            if (output == null) {
                 return null;
             }
-            java.io.File output = new java.io.File(
-                    directory, prefix + "-" + System.currentTimeMillis() + extension);
             try (java.io.FileOutputStream stream = new java.io.FileOutputStream(output)) {
                 stream.write(bytes);
             }
             return output;
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    private void openReplay() {
+        if (prefs().getBoolean("replay_intro_seen", false)) {
+            showReplayPanel();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Set up Instant Replay")
+                .setMessage("Instant Replay rewinds footage that Steam's own Game Recording "
+                        + "already captured on your PC.\n\n"
+                        + "1. On the PC, open Steam > Settings > Game Recording and turn on "
+                        + "Background Recording.\n"
+                        + "2. While you play, tap TAKE CLIP here. It saves the last 30 seconds to "
+                        + "this phone without touching your PC.\n"
+                        + "3. Clips you save in Steam with Ctrl+F11 also show up in the list. "
+                        + "Rename or share any clip from the Gallery.")
+                .setPositiveButton("GOT IT", (dialog, which) -> {
+                    prefs().edit().putBoolean("replay_intro_seen", true).apply();
+                    showReplayPanel();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void loadReplayStatus(String bridgeHost, TextView state) {
+        new Thread(() -> {
+            try {
+                org.json.JSONObject status = new org.json.JSONObject(new String(bridgeRequest(
+                        "http://" + bridgeHost + ":38129/api/replay/status", "GET", null, 4000)));
+                String value = status.optString("state");
+                String message = "recording".equals(value)
+                        ? "Steam is recording  •  " + status.optInt("seconds") + " seconds ready"
+                        : "no_ffmpeg".equals(value)
+                        ? "Install ffmpeg on the PC to build replays"
+                        : "No recording yet. Turn on Background Recording in Steam > Settings > "
+                                + "Game Recording and start a game.";
+                runOnUiThread(() -> state.setText(message));
+            } catch (Exception ignored) {
+                // The video loader reports connection problems itself.
+            }
+        }).start();
+    }
+
+    private final java.util.Set<String> knownClipIds = new java.util.HashSet<>();
+
+    private java.io.File savedSteamClip(String clipId) {
+        String name = prefs().getString("steamclip:" + clipId, "");
+        java.io.File file = name.isEmpty() ? null : new java.io.File(mediaDir(), name);
+        return file != null && file.isFile() ? file : null;
+    }
+
+    private java.io.File downloadReplay(String bridgeHost) throws java.io.IOException {
+        return downloadVideo("http://" + bridgeHost + ":38129/api/replay/clip?seconds=30", null);
+    }
+
+    private java.io.File downloadSteamClip(String bridgeHost, String clipId)
+            throws java.io.IOException {
+        return downloadVideo("http://" + bridgeHost + ":38129/api/clips/video?id="
+                + Uri.encode(clipId), clipId);
+    }
+
+    private java.io.File downloadVideo(String url, String clipId) throws java.io.IOException {
+        HttpURLConnection connection = openBridge(url, "GET", 600000);
+        try {
+            if (connection.getResponseCode() >= 300) {
+                throw new java.io.IOException("Bridge returned HTTP " + connection.getResponseCode());
+            }
+            java.io.File output = newMediaFile(true);
+            if (output == null) {
+                throw new java.io.IOException("Cannot create file");
+            }
+            try (java.io.InputStream input = connection.getInputStream();
+                    java.io.FileOutputStream stream = new java.io.FileOutputStream(output)) {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    stream.write(buffer, 0, count);
+                }
+            }
+            if (clipId != null) {
+                prefs().edit().putString("steamclip:" + clipId, output.getName()).apply();
+            }
+            return output;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private View steamClipRow(String bridgeHost, String[] clip,
+            java.util.function.Consumer<String> open) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        row.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
+        android.widget.ImageView thumb = new android.widget.ImageView(this);
+        thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(Color.BLACK);
+        row.addView(thumb, new LinearLayout.LayoutParams(dp(96), dp(54)));
+        long seconds = Long.parseLong(clip[2]);
+        String stamp = clip[1];
+        String when = stamp.length() >= 12
+                ? stamp.substring(0, 4) + "-" + stamp.substring(4, 6) + "-" + stamp.substring(6, 8)
+                        + " " + stamp.substring(8, 10) + ":" + stamp.substring(10, 12)
+                : stamp;
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(10), 0, 0, 0);
+        labels.addView(text(String.format(java.util.Locale.US, "%d:%02d clip", seconds / 60,
+                seconds % 60), 13, TEXT, true));
+        labels.addView(text(when + (savedSteamClip(clip[0]) != null ? "  •  SAVED" : ""),
+                11, MUTED, false));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        row.setOnClickListener(view -> open.accept(clip[0]));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, 0, 0, dp(6));
+        row.setLayoutParams(params);
+        new Thread(() -> {
+            try {
+                byte[] data = bridgeRequest("http://" + bridgeHost + ":38129/api/clips/thumb?id="
+                        + Uri.encode(clip[0]), "GET", null, 6000);
+                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+                runOnUiThread(() -> thumb.setImageBitmap(bitmap));
+            } catch (Exception ignored) {
+                // The black placeholder stays.
+            }
+        }).start();
+        return row;
+    }
+
+    // Saved media is named "<game> - Replay 2026-12-31 14.05.09.mp4" so the Gallery reads well.
+    private java.io.File newMediaFile(boolean replay) {
+        java.io.File directory = mediaDir();
+        if (!directory.exists() && !directory.mkdirs()) {
+            return null;
+        }
+        String game = currentGame.replaceAll("[\\\\/:*?\"<>|]", "").trim();
+        String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss",
+                java.util.Locale.US).format(new java.util.Date());
+        String base = (game.isEmpty() ? "" : game + " - ")
+                + (replay ? "Replay " : "Screenshot ") + stamp;
+        String extension = replay ? ".mp4" : ".png";
+        java.io.File file = new java.io.File(directory, base + extension);
+        for (int n = 2; file.exists(); n++) {
+            file = new java.io.File(directory, base + " (" + n + ")" + extension);
+        }
+        return file;
+    }
+
+    private java.io.File mediaDir() {
+        return MediaProvider.directory(this);
+    }
+
+    private LinearLayout galleryGrid;
+    private LinearLayout galleryChips;
+    private int galleryFilter;
+    private final android.util.LruCache<String, android.graphics.Bitmap> thumbnails =
+            new android.util.LruCache<>(60);
+
+    private static boolean isReplayFile(java.io.File file) {
+        return file.getName().toLowerCase(java.util.Locale.US).endsWith(".mp4");
+    }
+
+    private android.widget.ProgressBar achievementBar() {
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(STEAM_GREEN));
+        bar.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(Color.rgb(46, 60, 74)));
+        return bar;
+    }
+
+    private void startAchPolling() {
+        if (!achScheduled) {
+            achScheduled = true;
+            statusHandler.postDelayed(achPoll, 30000);
+        }
+    }
+
+    private final Runnable achPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!gameplayMode && !achPageVisible) {
+                achScheduled = false;
+                return;
+            }
+            loadAchievements();
+            statusHandler.postDelayed(this, 30000);
+        }
+    };
+
+    private View createAchievementsPage() {
+        LinearLayout page = pageLayout();
+        page.addView(sectionLabel("ACHIEVEMENTS  ·  PER GAME"));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        achTitle = text("No game detected", 16, TEXT, true);
+        achTitle.setSingleLine(true);
+        achTitle.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(achTitle, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        head.addView(tagChip("CHANGE GAME", false, this::pickAchievementGame));
+        page.addView(head);
+        achSummary = text("", 12, MUTED, false);
+        achSummary.setPadding(0, dp(4), 0, dp(4));
+        page.addView(achSummary);
+        achBar = achievementBar();
+        page.addView(achBar, new LinearLayout.LayoutParams(-1, dp(8)));
+        achChips = new LinearLayout(this);
+        achChips.setPadding(0, dp(10), 0, dp(8));
+        page.addView(achChips);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        achList = new LinearLayout(this);
+        achList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(achList, new android.view.ViewGroup.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        renderAchievements();
+        return page;
+    }
+
+    private void pickAchievementGame() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<String[]> targets = new java.util.ArrayList<>();
+        if (!currentAppId.isEmpty()) {
+            names.add("Follow the running game: " + currentGame);
+            targets.add(new String[] {"", ""});
+        }
+        for (JSONObject game : installedGames) {
+            String id = game.optString("app_id");
+            if (!id.isEmpty()) {
+                names.add(game.optString("name", id));
+                targets.add(new String[] {id, game.optString("name", id)});
+            }
+        }
+        if (installedGames.isEmpty()) {
+            loadGames();
+            Toast.makeText(this, "Loading your games. Try again in a moment.",
+                    Toast.LENGTH_SHORT).show();
+            if (names.isEmpty()) {
+                return;
+            }
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Show achievements for")
+                .setItems(names.toArray(new String[0]), (dialog, which) -> {
+                    String[] target = targets.get(which);
+                    achFollow = target[0].isEmpty();
+                    achGameId = achFollow ? currentAppId : target[0];
+                    achGameName = achFollow ? currentGame : target[1];
+                    loadAchievements();
+                })
+                .show();
+    }
+
+    private void loadAchievements() {
+        String bridge = bridgeHost();
+        String appId = achGameId.isEmpty() && achFollow ? currentAppId : achGameId;
+        if (bridge.isEmpty() || appId.isEmpty()) {
+            achData = null;
+            renderAchievements();
+            return;
+        }
+        new Thread(() -> {
+            JSONObject data = null;
+            try {
+                data = new JSONObject(new String(bridgeRequest("http://" + bridge
+                        + ":38129/api/achievements?app_id=" + Uri.encode(appId), "GET", null, 6000),
+                        java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+                // No schema cached for this game, or the bridge is offline.
+            }
+            JSONObject result = data;
+            runOnUiThread(() -> {
+                if (!appId.equals(achGameId.isEmpty() && achFollow ? currentAppId : achGameId)) {
+                    return;
+                }
+                announceUnlocks(appId, result);
+                achData = result;
+                renderAchievements();
+            });
+        }).start();
+    }
+
+    private void announceUnlocks(String appId, JSONObject data) {
+        if (data == null) {
+            return;
+        }
+        java.util.Set<String> now = new java.util.HashSet<>();
+        String newest = null;
+        org.json.JSONArray items = data.optJSONArray("items");
+        for (int index = 0; items != null && index < items.length(); index++) {
+            JSONObject item = items.optJSONObject(index);
+            if (item != null && item.optBoolean("unlocked")) {
+                now.add(item.optString("id"));
+                if (!achSeen.contains(item.optString("id")) && newest == null) {
+                    newest = item.optString("name");
+                }
+            }
+        }
+        boolean sameGame = appId.equals(achSeenApp);
+        achSeenApp = appId;
+        achSeen.clear();
+        achSeen.addAll(now);
+        if (sameGame && newest != null) {
+            Toast.makeText(this, "Achievement unlocked: " + newest, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void renderAchievements() {
+        int unlocked = achData == null ? 0 : achData.optInt("unlocked");
+        int total = achData == null ? 0 : achData.optInt("total");
+        int progress = total == 0 ? 0 : unlocked * 1000 / total;
+        if (gameplayAch != null) {
+            gameplayAch.setVisibility(total == 0 ? View.GONE : View.VISIBLE);
+            gameplayAchBar.setVisibility(total == 0 ? View.GONE : View.VISIBLE);
+            gameplayAch.setText("ACHIEVEMENTS  " + unlocked + " / " + total);
+            gameplayAchBar.setProgress(progress);
+        }
+        if (achList == null) {
+            return;
+        }
+        String shownName = achGameName.isEmpty() ? currentGame : achGameName;
+        achTitle.setText(shownName.isEmpty() ? "No game detected" : shownName);
+        achSummary.setText(total == 0 ? "" : unlocked + " of " + total + " unlocked  ·  "
+                + (progress / 10) + "%");
+        achBar.setProgress(progress);
+        achBar.setVisibility(total == 0 ? View.INVISIBLE : View.VISIBLE);
+        achChips.removeAllViews();
+        String[] labels = {"ALL", "UNLOCKED", "LOCKED"};
+        for (int index = 0; index < labels.length; index++) {
+            int value = index;
+            achChips.addView(tagChip(labels[index], achFilter == index, () -> {
+                achFilter = value;
+                renderAchievements();
+            }));
+        }
+        achList.removeAllViews();
+        if (total == 0) {
+            achList.addView(text(currentAppId.isEmpty() && achGameId.isEmpty()
+                    ? "Start a game on the PC, or choose one with CHANGE GAME."
+                    : "No achievements found for this game. Open its Achievements page in "
+                            + "Steam once so Steam caches them, or the game has none.",
+                    13, MUTED, false));
+            return;
+        }
+        org.json.JSONArray items = achData.optJSONArray("items");
+        java.text.DateFormat dates = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+        for (int index = 0; items != null && index < items.length(); index++) {
+            JSONObject item = items.optJSONObject(index);
+            boolean done = item != null && item.optBoolean("unlocked");
+            if (item == null || achFilter == 1 && !done || achFilter == 2 && done) {
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(12), dp(8));
+            row.setBackground(roundRect(CARD, dp(8)));
+            row.addView(iconView(done ? "trophy" : "lock", done ? GOOD : MUTED, dp(6)),
+                    new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout labels2 = new LinearLayout(this);
+            labels2.setOrientation(LinearLayout.VERTICAL);
+            labels2.setPadding(dp(10), 0, 0, 0);
+            labels2.addView(text(item.optString("name"), 13, done ? TEXT : MUTED, true));
+            String desc = item.optString("desc");
+            if (item.optBoolean("hidden") && !done) {
+                desc = "Hidden achievement";
+            }
+            if (!desc.isEmpty()) {
+                labels2.addView(text(desc, 11, MUTED, false));
+            }
+            row.addView(labels2, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            long time = item.optLong("time");
+            if (done && time > 0) {
+                row.addView(text(dates.format(new java.util.Date(time * 1000)), 10, MUTED, false));
+            }
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.setMargins(0, 0, 0, dp(6));
+            achList.addView(row, params);
+        }
+    }
+
+    private View createGalleryPage() {
+        LinearLayout page = pageLayout();
+        page.addView(sectionLabel("GALLERY  ·  SCREENSHOTS AND REPLAYS"));
+        galleryChips = new LinearLayout(this);
+        galleryChips.setPadding(0, 0, 0, dp(8));
+        page.addView(galleryChips);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        galleryGrid = new LinearLayout(this);
+        galleryGrid.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(galleryGrid, new android.view.ViewGroup.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        refreshGallery();
+        return page;
+    }
+
+    private void refreshGallery() {
+        if (galleryGrid == null) {
+            return;
+        }
+        galleryChips.removeAllViews();
+        String[] labels = {"ALL", "SCREENSHOTS", "REPLAYS"};
+        for (int index = 0; index < labels.length; index++) {
+            int value = index;
+            galleryChips.addView(tagChip(labels[index], galleryFilter == index, () -> {
+                galleryFilter = value;
+                refreshGallery();
+            }));
+        }
+        galleryGrid.removeAllViews();
+        java.io.File[] files = mediaDir().listFiles((dir, name) -> {
+            String lower = name.toLowerCase(java.util.Locale.US);
+            return lower.endsWith(".png") || lower.endsWith(".mp4");
+        });
+        java.util.List<java.io.File> items = new java.util.ArrayList<>();
+        if (files != null) {
+            for (java.io.File file : files) {
+                if (galleryFilter == 1 && isReplayFile(file)
+                        || galleryFilter == 2 && !isReplayFile(file)) {
+                    continue;
+                }
+                items.add(file);
+            }
+        }
+        items.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        if (items.isEmpty()) {
+            TextView empty = text("Nothing saved yet. Take a screenshot or save an instant replay "
+                    + "and it will show up here.", 13, MUTED, false);
+            empty.setPadding(dp(4), dp(12), dp(4), 0);
+            galleryGrid.addView(empty);
+            return;
+        }
+        final int columns = 4;
+        LinearLayout row = null;
+        for (int index = 0; index < items.size(); index++) {
+            if (index % columns == 0) {
+                row = new LinearLayout(this);
+                galleryGrid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            row.addView(galleryCard(items.get(index)), cardParams());
+        }
+        int filler = (columns - items.size() % columns) % columns;
+        for (int index = 0; index < filler; index++) {
+            row.addView(new View(this), cardParams());
+        }
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        params.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return params;
+    }
+
+    private View galleryCard(java.io.File file) {
+        boolean replay = isReplayFile(file);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
+        card.setPadding(dp(6), dp(6), dp(6), dp(6));
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        android.widget.ImageView thumb = new android.widget.ImageView(this);
+        thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(Color.BLACK);
+        frame.addView(thumb, new android.widget.FrameLayout.LayoutParams(-1, dp(96)));
+        if (replay) {
+            android.widget.ImageView play = iconView("play", Color.WHITE, 0);
+            android.widget.FrameLayout.LayoutParams at =
+                    new android.widget.FrameLayout.LayoutParams(dp(26), dp(26));
+            at.gravity = Gravity.CENTER;
+            frame.addView(play, at);
+        }
+        card.addView(frame, new LinearLayout.LayoutParams(-1, -2));
+        TextView name = text(displayName(file), 11, TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setPadding(0, dp(6), 0, 0);
+        card.addView(name);
+        TextView meta = text((replay ? "REPLAY" : "SCREENSHOT") + "  ·  "
+                + android.text.format.Formatter.formatShortFileSize(this, file.length()),
+                9, MUTED, false);
+        card.addView(meta);
+        card.setOnClickListener(view -> showMediaViewer(file));
+        loadThumbnail(file, thumb);
+        return card;
+    }
+
+    private static String displayName(java.io.File file) {
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    private void loadThumbnail(java.io.File file, android.widget.ImageView target) {
+        String key = file.getPath() + file.lastModified();
+        android.graphics.Bitmap cached = thumbnails.get(key);
+        if (cached != null) {
+            target.setImageBitmap(cached);
+            return;
+        }
+        new Thread(() -> {
+            android.graphics.Bitmap bitmap = null;
+            try {
+                if (isReplayFile(file)) {
+                    android.media.MediaMetadataRetriever retriever =
+                            new android.media.MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(file.getPath());
+                        bitmap = retriever.getScaledFrameAtTime(1000000,
+                                android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270);
+                    } finally {
+                        retriever.release();
+                    }
+                } else {
+                    bitmap = decodeImage(file, 480);
+                }
+            } catch (Exception | OutOfMemoryError ignored) {
+                // A missing thumbnail only leaves a black tile.
+            }
+            if (bitmap != null) {
+                android.graphics.Bitmap ready = bitmap;
+                thumbnails.put(key, ready);
+                runOnUiThread(() -> target.setImageBitmap(ready));
+            }
+        }).start();
+    }
+
+    private static android.graphics.Bitmap decodeImage(java.io.File file, int maxWidth) {
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getPath(), bounds);
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        while (bounds.outWidth / (options.inSampleSize + 1) > maxWidth) {
+            options.inSampleSize = Math.max(1, options.inSampleSize) * 2;
+        }
+        return android.graphics.BitmapFactory.decodeFile(file.getPath(), options);
+    }
+
+    private void showMediaViewer(java.io.File original) {
+        final java.io.File[] current = {original};
+        boolean replay = isReplayFile(original);
+        Dialog dialog = new PadDialog();
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = dialogShell(displayName(original));
+        TextView heading = (TextView) shell.getChildAt(0);
+        heading.setSingleLine(true);
+        heading.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+
+        VideoView video = null;
+        SeekBar scrubber = null;
+        Button toggle = null;
+        if (replay) {
+            video = new VideoView(this);
+            shell.addView(video, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+            scrubber = new SeekBar(this);
+            scrubber.setMax(1);
+            shell.addView(scrubber, new LinearLayout.LayoutParams(-1, 64));
+            toggle = new Button(this);
+            toggle.setText("PLAY");
+            styleSecondaryButton(toggle);
+            shell.addView(toggle, new LinearLayout.LayoutParams(-1, 82));
+            final VideoView player = video;
+            final SeekBar bar = scrubber;
+            final Button playButton = toggle;
+            player.setVideoPath(original.getPath());
+            player.setOnPreparedListener(media -> bar.setMax(Math.max(1, media.getDuration())));
+            player.setOnCompletionListener(media -> playButton.setText("PLAY"));
+            player.setOnErrorListener((media, what, extra) -> {
+                heading.setText("This phone can't play this replay. Share it to another app.");
+                return true;
+            });
+            playButton.setOnClickListener(view -> {
+                if (player.isPlaying()) {
+                    player.pause();
+                    playButton.setText("PLAY");
+                } else {
+                    player.start();
+                    playButton.setText("PAUSE");
+                }
+            });
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        player.seekTo(progress);
+                    }
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar seek) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(SeekBar seek) {
+                }
+            });
+            Runnable tick = new Runnable() {
+                @Override
+                public void run() {
+                    if (!dialog.isShowing()) {
+                        return;
+                    }
+                    if (player.isPlaying()) {
+                        bar.setProgress(player.getCurrentPosition());
+                    }
+                    bar.postDelayed(this, 300);
+                }
+            };
+            bar.postDelayed(tick, 300);
+        } else {
+            android.widget.ImageView image = new android.widget.ImageView(this);
+            image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            image.setImageBitmap(decodeImage(original, 2000));
+            shell.addView(image, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        Button rename = new Button(this);
+        rename.setText("RENAME");
+        styleSecondaryButton(rename);
+        rename.setOnClickListener(view -> promptRename(current[0], renamed -> {
+            current[0] = renamed;
+            heading.setText(displayName(renamed));
+            refreshGallery();
+        }));
+        actions.addView(rename, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        Button share = new Button(this);
+        share.setText("SHARE");
+        stylePrimaryButton(share);
+        share.setOnClickListener(view -> shareMedia(current[0]));
+        actions.addView(share, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        Button delete = new Button(this);
+        delete.setText("DELETE");
+        styleSecondaryButton(delete);
+        delete.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Delete this " + (replay ? "replay" : "screenshot") + "?")
+                .setMessage(displayName(current[0]))
+                .setPositiveButton("DELETE", (ask, which) -> {
+                    current[0].delete();
+                    dialog.dismiss();
+                    refreshGallery();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show());
+        actions.addView(delete, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        Button close = new Button(this);
+        close.setText("CLOSE");
+        styleSecondaryButton(close);
+        close.setOnClickListener(view -> dialog.dismiss());
+        actions.addView(close, new LinearLayout.LayoutParams(0, 90, 1.0f));
+        shell.addView(actions);
+
+        dialog.setContentView(shell);
+        VideoView stopTarget = video;
+        dialog.setOnDismissListener(ignored -> {
+            if (stopTarget != null) {
+                stopTarget.stopPlayback();
+            }
+        });
+        showFullscreenDialog(dialog);
+    }
+
+    private void promptRename(java.io.File file, java.util.function.Consumer<java.io.File> done) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setText(displayName(file));
+        input.selectAll();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Rename")
+                .setView(input)
+                .setPositiveButton("SAVE", (dialog, which) -> {
+                    String name = input.getText().toString().replaceAll("[\\\\/:*?\"<>|]", "")
+                            .trim();
+                    if (name.isEmpty() || name.startsWith(".")) {
+                        companionStatus.setText("That name isn't allowed");
+                        return;
+                    }
+                    String full = file.getName();
+                    String extension = full.substring(full.lastIndexOf('.'));
+                    java.io.File target = new java.io.File(file.getParentFile(), name + extension);
+                    if (target.equals(file)) {
+                        return;
+                    }
+                    if (target.exists() || !file.renameTo(target)) {
+                        companionStatus.setText("Couldn't rename: that name is taken");
+                        return;
+                    }
+                    done.accept(target);
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void shareMedia(java.io.File file) {
+        Uri uri = MediaProvider.uriFor(file);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(isReplayFile(file) ? "video/mp4" : "image/png");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.setClipData(android.content.ClipData.newRawUri(file.getName(), uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(send, "Share " + displayName(file)));
+        } catch (Exception error) {
+            companionStatus.setText("Nothing on this phone can receive that");
         }
     }
 
@@ -2848,7 +3987,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setBackground(pressable(Color.rgb(52, 80, 106), Color.rgb(70, 104, 134), dp(6)));
-        button.setGravity(android.view.Gravity.CENTER);
+        button.setGravity(Gravity.CENTER);
         button.setAlpha(1.0f);
         button.setPadding(dp(12), 0, dp(12), 0);
     }

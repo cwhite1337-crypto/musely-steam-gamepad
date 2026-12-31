@@ -69,6 +69,9 @@ Ports: TCP **38129** (HTTP API), UDP **38127** (input), UDP **38130**
 | `GET /api/games` | Installed games, from Steam's library files. |
 | `GET /api/games/art` | Cached game art from Steam's local cache. The app id must be digits only. |
 | `GET /api/performance` | CPU, GPU, memory, temperatures and FPS samples. |
+| `GET /api/achievements` | A game's achievements, parsed from Steam's local stats files. The app id must be digits only. |
+| `GET /api/clips`, `GET /api/clips/thumb`, `GET /api/clips/video` | Lists, thumbnails and streams clips saved by Steam on the host. The clip id is validated and confined to Steam's clip folder. |
+| `GET /api/replay/status`, `GET /api/replay/clip` | Instant replay status and the most recent replay clip. |
 | `GET /api/screenshot/latest` | The most recent screenshot the bridge took. |
 | `POST /api/screenshot` | Takes a screenshot of the host screen. |
 | `POST /api/launch` | Launches or switches to an installed Steam game by numeric app id, through Steam. |

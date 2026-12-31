@@ -19,6 +19,8 @@
 
 ## What it is
 
+Musely is an independent fan project inspired by the Wii U GamePad. It is not affiliated with or endorsed by Valve, Steam or Nintendo.
+
 Think of the Wii U GamePad, but for your Steam PC. Your game stays on the big
 screen. Your phone sits beside you and shows the things you would otherwise
 alt-tab for, and doubles as the controller.
@@ -33,12 +35,16 @@ alt-tab for, and doubles as the controller.
 | Home | Game library |
 | --- | --- |
 | <img src="docs/images/home.png" width="420"> | <img src="docs/images/games.png" width="420"> |
-| **Performance** | **Options and updates** |
-| <img src="docs/images/performance.png" width="420"> | <img src="docs/images/options.png" width="420"> |
-| **Controller** | **Gameplay mode** |
-| <img src="docs/images/controller.png" width="420"> | <img src="docs/images/gameplay.png" width="420"> |
-| **On-screen keyboard** | |
-| <img src="docs/images/keyboard.png" width="420"> | |
+| **Achievements** | **Notes** |
+| <img src="docs/images/achievements.png" width="420"> | <img src="docs/images/notes.png" width="420"> |
+| **Instant replay and clips** | **Gallery** |
+| <img src="docs/images/replay.png" width="420"> | <img src="docs/images/gallery.png" width="420"> |
+| **Performance** | **Gameplay mode** |
+| <img src="docs/images/performance.png" width="420"> | <img src="docs/images/gameplay.png" width="420"> |
+| **Controller** | **Friends** |
+| <img src="docs/images/controller.png" width="420"> | <img src="docs/images/friends.png" width="420"> |
+| **Options, updates and themes** | **On-screen keyboard** |
+| <img src="docs/images/options.png" width="420"> | <img src="docs/images/keyboard.png" width="420"> |
 
 Names and avatars in these screenshots are masked.
 
@@ -48,9 +54,12 @@ Names and avatars in these screenshots are masked.
 - Live CPU, GPU, RAM and temperature graphs, plus FPS when [MangoHud](docs/performance.md) is set up.
 - Steam overlay on/off button in gameplay mode.
 - Virtual Xbox controller, mouse, trackpads and keyboard on the host, with gyro on Linux.
-- Screenshots and instant replay from the host screen.
-- Per-game notes and a timer on the phone.
-- Options menu: check for updates, install them, and customize the interface.
+- Screenshots, Steam's rolling recording ("Instant Replay") and a TAKE CLIP button. Clips Steam saves show up in a list on the phone, with playback, rename and download.
+- Gallery to browse, rename and share screenshots and clips.
+- Per-game achievements read from Steam's local files, with a progress bar in gameplay mode and a toast when you unlock one.
+- Steam FPS overlay toggle (sends your Steam shortcut, Ctrl+F10 by default).
+- Per-game notes with tags, and a timer, on the phone.
+- Four color themes, plus an update checker and installer in Options.
 - Hidden system navigation bar; swipe with two fingers to reveal it.
 - Steam chat (experimental, off by default; [why](docs/security.md#in-app-steam-chat-is-experimental-and-off-by-default)).
 
@@ -105,7 +114,9 @@ Please tell us what works for you; open an issue with your setup.
 ## Known limitations
 
 - Wi-Fi traffic is **not encrypted**. See [Security](docs/security.md).
-- FPS needs MangoHud on the host. Without it the FPS graph shows a dash.
+- The phone cannot read Steam's own FPS counter. FPS on the phone needs MangoHud; the FPS tile only toggles Steam's on-screen monitor on the PC.
+- Instant Replay and clips rely on Steam's shortcuts (Ctrl+F11 for a clip, Ctrl+F10 for the performance monitor) and on Steam's background recording being on.
+- Achievement dates come from the PC's clock, and only Steam's locally cached stats are shown.
 - Most games do not use a second screen for menus or maps; Musely gives you notes, guides and macros instead.
 - The Windows bridge does not inject gyro.
 - The bridge can self-update on Linux only.
