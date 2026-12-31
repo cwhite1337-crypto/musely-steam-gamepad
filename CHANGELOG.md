@@ -8,6 +8,7 @@
 - Achievements page per game, a progress bar and live toast in gameplay mode.
 - Gameplay mode shows CPU and GPU load and temperature, and has an FPS tile that toggles Steam's performance monitor (Ctrl+F10).
 - New authenticated bridge endpoints: `/api/achievements`, `/api/clips*`, `/api/replay/*`.
+- Windows bridge builds are paused for this release; the Linux bridge is the supported one.
 - Screenshots in the docs are now masked with `tools/mask_screenshot.py`.
 
 ## 0.2.0

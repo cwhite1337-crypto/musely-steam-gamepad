@@ -81,7 +81,7 @@ Then follow the [Quickstart](docs/quickstart.md).
 
 | My Steam PC runs | Download |
 | --- | --- |
-| Windows 10 / 11 | [MuselyBridge-Windows-Setup-v0.2.1.exe](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyBridge-Windows-Setup-v0.2.1.exe) |
+| Windows 10 / 11 | Not available in this release; the Windows build is paused until it can be tested on a real PC. |
 | Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.1.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyBridge-Linux-x86_64-v0.2.1.tar.gz) |
 | Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyGamepad-Decky.zip) |
 
