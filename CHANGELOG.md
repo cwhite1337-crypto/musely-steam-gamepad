@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - Fixed EXIT GAMEPLAY leaving the phone stuck on the gameplay screen.
 - The app reopens after an in-app update (a tap-to-open notification on Android 10+).

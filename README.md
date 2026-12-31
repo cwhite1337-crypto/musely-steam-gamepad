@@ -73,17 +73,17 @@ Then follow the [Quickstart](docs/quickstart.md).
 
 | I have | Download |
 | --- | --- |
-| Android phone or tablet | [MuselyCompanion-Android-v0.2.1.apk](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyCompanion-Android-v0.2.1.apk) |
-| Steam Deck | [MuselyCompanion-SteamDeck-v0.2.1.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyCompanion-SteamDeck-v0.2.1.tar.gz) |
-| iPhone or iPad | [iOS source (build in Xcode)](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyGamepad-iOS-source-v0.2.1.zip) |
+| Android phone or tablet | [MuselyCompanion-Android-v0.2.2.apk](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.2/MuselyCompanion-Android-v0.2.2.apk) |
+| Steam Deck | [MuselyCompanion-SteamDeck-v0.2.2.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.2/MuselyCompanion-SteamDeck-v0.2.2.tar.gz) |
+| iPhone or iPad | [iOS source (build in Xcode)](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.2/MuselyGamepad-iOS-source-v0.2.2.zip) |
 
 **2. Bridge for the PC running Steam**
 
 | My Steam PC runs | Download |
 | --- | --- |
 | Windows 10 / 11 | Not available in this release; the Windows build is paused until it can be tested on a real PC. |
-| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.1.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyBridge-Linux-x86_64-v0.2.1.tar.gz) |
-| Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyGamepad-Decky.zip) |
+| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.2.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.2/MuselyBridge-Linux-x86_64-v0.2.2.tar.gz) |
+| Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.2/MuselyGamepad-Decky.zip) |
 
 ## How it works
 
