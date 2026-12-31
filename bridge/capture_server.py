@@ -4,14 +4,19 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import io
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import gi
 
@@ -47,11 +52,111 @@ class LatestFrame:
             return self._jpeg
 
 
+class ReplayBuffer:
+    """Keep a short JPEG ring and encode requested clips with ffmpeg."""
+
+    def __init__(self, seconds: int = 30, fps: int = 15) -> None:
+        self.seconds = seconds
+        self.fps = fps
+        self._frames: deque[tuple[float, bytes]] = deque(maxlen=seconds * fps)
+        self._lock = threading.Lock()
+        self._last_frame_at = 0.0
+        self._paused = False
+        self._position = 0.0
+
+    def add(self, jpeg: bytes) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last_frame_at < 1.0 / self.fps:
+                return
+            self._frames.append((now, jpeg))
+            self._last_frame_at = now
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            duration = 0.0
+            if len(self._frames) > 1:
+                duration = self._frames[-1][0] - self._frames[0][0]
+            return {
+                "ready": bool(self._frames),
+                "duration": round(duration, 2),
+                "max_duration": self.seconds,
+                "fps": self.fps,
+                "paused": self._paused,
+                "position": self._position,
+            }
+
+    def set_state(self, paused: bool, position: float | None = None) -> dict[str, Any]:
+        with self._lock:
+            self._paused = paused
+            if position is not None:
+                self._position = max(0.0, min(float(position), self.seconds))
+        return self.status()
+
+    def export(self, seconds: float | None = None) -> bytes:
+        if not shutil.which("ffmpeg"):
+            raise RuntimeError("ffmpeg is required for replay export")
+        with self._lock:
+            frames = list(self._frames)
+        if not frames:
+            raise RuntimeError("replay buffer is empty")
+        requested = max(1.0, min(float(seconds or self.seconds), self.seconds))
+        cutoff = frames[-1][0] - requested
+        selected = [jpeg for timestamp, jpeg in frames if timestamp >= cutoff]
+        if len(selected) < 2:
+            raise RuntimeError("replay buffer does not contain enough frames")
+        process = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-f", "image2pipe", "-vcodec", "mjpeg",
+                "-framerate", str(self.fps), "-i", "pipe:0",
+                "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-movflags", "frag_keyframe+empty_moov",
+                "-f", "mp4", "pipe:1",
+            ],
+            input=b"".join(selected),
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if process.returncode != 0 or not process.stdout:
+            detail = process.stderr.decode(errors="replace").strip()
+            raise RuntimeError(detail or "ffmpeg could not encode replay")
+        return process.stdout
+
+
 class StreamHandler(BaseHTTPRequestHandler):
     frame = LatestFrame()
+    replay = ReplayBuffer()
+
+    def _json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path != "/capture.mjpg":
+        parsed = urlparse(self.path)
+        if parsed.path == "/replay/status":
+            self._json(200, self.replay.status())
+            return
+        if parsed.path in ("/replay/playback", "/replay/export"):
+            try:
+                body = self.replay.export(parse_qs(parsed.query).get("seconds", [None])[0])
+            except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                self._json(404, {"error": "replay_not_available", "detail": str(error)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parsed.path != "/capture.mjpg":
             self.send_error(404)
             return
 
@@ -76,6 +181,19 @@ class StreamHandler(BaseHTTPRequestHandler):
                 threading.Event().wait(0.04)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def do_POST(self) -> None:
+        if self.path != "/replay/state":
+            self._json(404, {"error": "not_found"})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            request = json.loads(self.rfile.read(size) or b"{}")
+            paused = bool(request.get("paused", False))
+            position = request.get("position")
+            self._json(200, self.replay.set_state(paused, position))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            self._json(400, {"error": "invalid_request"})
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -232,7 +350,9 @@ def save_profile(game_id: str, properties: dict[str, Any]) -> None:
     PROFILE_FILE.write_text(json.dumps(profiles, indent=2, sort_keys=True))
 
 
-def start_pipeline(fd: int, node_id: int, frame: LatestFrame) -> Gst.Pipeline:
+def start_pipeline(
+    fd: int, node_id: int, frame: LatestFrame, replay: ReplayBuffer
+) -> Gst.Pipeline:
     Gst.init(None)
     pipeline = Gst.parse_launch(
         "pipewiresrc "
@@ -259,6 +379,7 @@ def start_pipeline(fd: int, node_id: int, frame: LatestFrame) -> Gst.Pipeline:
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=70, optimize=True)
             frame.set(output.getvalue())
+            replay.add(output.getvalue())
             buffer.unmap(map_info)
         return Gst.FlowReturn.OK
 
@@ -286,11 +407,14 @@ def main() -> None:
 
     frame = LatestFrame()
     StreamHandler.frame = frame
+    StreamHandler.replay = ReplayBuffer()
     server = ThreadingHTTPServer((args.http_host, args.http_port), StreamHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"Capture stream available at http://0.0.0.0:{args.http_port}/capture.mjpg")
 
-    pipeline = start_pipeline(portal.open_pipewire(session_handle), node_id, frame)
+    pipeline = start_pipeline(
+        portal.open_pipewire(session_handle), node_id, frame, StreamHandler.replay
+    )
     try:
         pipeline.get_bus().timed_pop_filtered(
             Gst.CLOCK_TIME_NONE,

@@ -9,6 +9,7 @@ import base64
 import hashlib
 import http.server
 import json
+import os
 import secrets
 import shutil
 import socket
@@ -16,6 +17,8 @@ import socketserver
 import subprocess
 import threading
 import time
+import re
+from urllib.parse import quote
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +39,7 @@ DISCOVERY_PORT = 38130
 DISCOVERY_REQUEST = b"MUSELY_DISCOVER"
 VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
 APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.7"
+SCREENSHOT_FILE = Path.home() / ".cache/musely/latest-screenshot.png"
 
 
 class PairingStore:
@@ -125,9 +129,41 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/devices":
             self._json(200, {"devices": self.store.devices()})
             return
+        if self.path == "/api/session":
+            self._json(200, current_session())
+            return
+        if self.path == "/api/screenshot/latest":
+            try:
+                body = SCREENSHOT_FILE.read_bytes()
+            except OSError:
+                self._json(404, {"error": "screenshot_not_available"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self._json(404, {"error": "not_found"})
 
     def do_POST(self) -> None:
+        if self.path == "/api/screenshot":
+            try:
+                SCREENSHOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+                environment = os.environ.copy()
+                environment.setdefault("WAYLAND_DISPLAY", "wayland-0")
+                subprocess.run(
+                    ["spectacle", "--background", "--nonotify", "--fullscreen",
+                     "--output", str(SCREENSHOT_FILE)],
+                    check=True,
+                    timeout=15,
+                    env=environment,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                self._json(500, {"error": "screenshot_failed", "detail": str(error)})
+                return
+            self._json(200, {"ready": True, "url": "/api/screenshot/latest"})
+            return
         if self.path != "/api/pair":
             self._json(404, {"error": "not_found"})
             return
@@ -148,6 +184,95 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         return
+
+
+def current_session() -> dict[str, Any]:
+    """Return the Steam game currently running on the host, when detectable."""
+    running_app_id = ""
+    install_dir = ""
+    try:
+        process_list = subprocess.run(
+            ["ps", "-eo", "args="],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        process_list = ""
+
+    match = re.search(r"steamapps[/\\]common[/\\]([^/\\\s]+)", process_list)
+    if match:
+        install_dir = match.group(1)
+    app_match = re.search(r"SteamLaunch\s+AppId=(\d+)", process_list)
+    if app_match:
+        running_app_id = app_match.group(1)
+
+    manifests = [
+        Path.home() / ".steam/steam/steamapps",
+        Path.home() / ".local/share/Steam/steamapps",
+        Path("/mnt/steam-library/SteamClient/steamapps"),
+    ]
+    library_files = [
+        path / "libraryfolders.vdf"
+        for path in manifests
+    ]
+    for library_file in library_files:
+        try:
+            library_text = library_file.read_text(errors="replace")
+        except OSError:
+            continue
+        for library_path in re.findall(r'"path"\s+"([^"]+)"', library_text):
+            manifests.append(Path(library_path) / "steamapps")
+    for steamapps in manifests:
+        if not steamapps.exists():
+            continue
+        for manifest in steamapps.glob("appmanifest_*.acf"):
+            try:
+                contents = manifest.read_text(errors="replace")
+            except OSError:
+                continue
+            installed = re.search(r'"installdir"\s+"([^"]+)"', contents)
+            name = re.search(r'"name"\s+"([^"]+)"', contents)
+            manifest_app_id = re.search(r'"appid"\s+"(\d+)"', contents)
+            if not installed:
+                continue
+            if manifest_app_id and running_app_id and (
+                    manifest_app_id.group(1) != running_app_id):
+                continue
+            if not manifest_app_id and install_dir and installed.group(1) != install_dir:
+                continue
+            game_name = name.group(1) if name else installed.group(1)
+            if manifest_app_id:
+                return {
+                    "running": True,
+                    "name": game_name,
+                    "app_id": manifest_app_id.group(1),
+                    "guide_url": (
+                        f"https://steamcommunity.com/app/{manifest_app_id.group(1)}/guides/"
+                    ),
+                }
+            return {
+                "running": True,
+                "name": game_name,
+                "guide_url": (
+                    "https://steamcommunity.com/search/?q=" + quote(game_name)
+                ),
+            }
+
+    if install_dir:
+        return {
+            "running": True,
+            "name": install_dir.replace("_", " "),
+            "guide_url": (
+                "https://steamcommunity.com/search/?q=" + quote(install_dir)
+            ),
+        }
+    return {
+        "running": False,
+        "name": "Steam",
+        "guide_url": "https://steamcommunity.com",
+    }
 
 
 class LocalHTTPServer(http.server.HTTPServer):
@@ -262,6 +387,29 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 self._last_report = now
 
     def _run_action(self, action: Any) -> None:
+        local_xdotool = Path.home() / (
+            ".local/opt/musely-gamepad/tools/usr/bin/xdotool"
+        )
+        xdotool = shutil.which("xdotool") or (
+            str(local_xdotool) if local_xdotool.exists() else None
+        )
+        environment = os.environ.copy()
+        environment.setdefault("DISPLAY", ":0")
+        if "XAUTHORITY" not in environment:
+            auth_files = sorted(Path(
+                environment.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+            ).glob("xauth_*"))
+            if auth_files:
+                environment["XAUTHORITY"] = str(auth_files[0])
+        local_library = Path.home() / (
+            ".local/opt/musely-gamepad/tools/usr/lib/x86_64-linux-gnu"
+        )
+        if local_library.exists():
+            environment["LD_LIBRARY_PATH"] = (
+                str(local_library)
+                + (":" + environment["LD_LIBRARY_PATH"]
+                   if environment.get("LD_LIBRARY_PATH") else "")
+            )
         xdotool_commands = {
             "steam_menu": "shift+Tab",
             "screenshot": "F12",
@@ -272,10 +420,21 @@ class PacketProtocol(asyncio.DatagramProtocol):
         }
         if not isinstance(action, str) or action not in xdotool_commands:
             return
-        xdotool = shutil.which("xdotool")
         wtype = shutil.which("wtype")
         if not xdotool and not wtype:
-            print(f"Action {action} unavailable: install wtype on the Wayland Steam host")
+            if action == "steam_menu":
+                steam = shutil.which("steam") or "/mnt/steam-library/SteamClient/steam.sh"
+                try:
+                    subprocess.run(
+                        [steam, "steam://open/overlay"],
+                        check=True,
+                        timeout=5,
+                        env=environment,
+                    )
+                    return
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Steam overlay URI failed: {error}")
+            print(f"Action {action} unavailable: install xdotool or wtype")
             return
         try:
             command = (
@@ -287,6 +446,7 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 command,
                 check=True,
                 timeout=2,
+                env=environment,
             )
         except (OSError, subprocess.SubprocessError) as error:
             print(f"Action {action} failed: {error}")

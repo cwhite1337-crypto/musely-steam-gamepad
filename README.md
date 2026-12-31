@@ -183,6 +183,13 @@ capture stream is exposed at:
 http://127.0.0.1:38128/capture.mjpg
 ```
 
+When `ffmpeg` is available, the capture service also keeps a rolling
+30-second buffer. Replay clients can use `/replay/status`,
+`/replay/playback`, and `/replay/export?seconds=N` for playback and clip
+export. Steam Game Recording has no supported consumer API, and its
+configurable hotkey and disabled state make URI or keyboard automation
+unreliable, so Musely uses its own host-side buffer instead.
+
 The Linux client connects to this stream automatically when it connects to the
 bridge.
 
