@@ -21,10 +21,10 @@ final class MjpegView extends ImageView {
         setBackgroundColor(0xff000000);
     }
 
-    void start(String streamUrl) {
+    void start(String streamUrl, String token) {
         stop();
         running = true;
-        reader = new Thread(() -> readStream(streamUrl), "mjpeg-reader");
+        reader = new Thread(() -> readStream(streamUrl, token), "mjpeg-reader");
         reader.start();
     }
 
@@ -36,10 +36,13 @@ final class MjpegView extends ImageView {
         }
     }
 
-    private void readStream(String streamUrl) {
+    private void readStream(String streamUrl, String token) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(streamUrl).openConnection();
+            if (token != null && !token.isEmpty()) {
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+            }
             connection.setConnectTimeout(3000);
             connection.setReadTimeout(0);
             connection.connect();

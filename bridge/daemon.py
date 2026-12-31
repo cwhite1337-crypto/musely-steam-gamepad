@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import base64
 import hashlib
 import http.server
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -17,12 +17,14 @@ import socketserver
 import subprocess
 import threading
 import time
-import re
-from urllib.parse import quote
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
+import auth
 from input_mapping import ControllerState, Vector3
 
 try:
@@ -32,49 +34,63 @@ except ImportError:  # pragma: no cover - optional during development
     Zeroconf = None
 
 
-CONFIG_DIR = Path.home() / ".config" / "musely-gamepad"
-PAIRING_FILE = CONFIG_DIR / "paired-devices.json"
 SERVICE_TYPE = "_musely._tcp.local."
 DISCOVERY_PORT = 38130
 DISCOVERY_REQUEST = b"MUSELY_DISCOVER"
 VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
-APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.7"
+APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.8"
 SCREENSHOT_FILE = Path.home() / ".cache/musely/latest-screenshot.png"
 
 
+class PairingRateLimited(Exception):
+    """Raised when a source has made too many failed pairing attempts."""
+
+
 class PairingStore:
+    MAX_FAILURES = 5
+    FAILURE_WINDOW = 60.0
+    ROTATE_AFTER_FAILURES = 20
+
     def __init__(self) -> None:
-        self.code = f"{secrets.randbelow(1_000_000):06d}"
-        self._tokens: dict[str, dict[str, Any]] = {}
+        self.code = self._new_code()
+        self._tokens = auth.load_tokens()
         self._lock = threading.Lock()
-        self._load()
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._total_failures = 0
 
-    def _load(self) -> None:
-        if PAIRING_FILE.exists():
-            self._tokens = json.loads(PAIRING_FILE.read_text())
-
-    def _save(self) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        PAIRING_FILE.write_text(json.dumps(self._tokens, indent=2, sort_keys=True))
+    @staticmethod
+    def _new_code() -> str:
+        return f"{secrets.randbelow(1_000_000):06d}"
 
     def verify(self, token: str | None) -> bool:
         if not token:
             return False
-        digest = hashlib.sha256(token.encode()).hexdigest()
         with self._lock:
-            return digest in self._tokens
+            return auth.hash_token(token) in self._tokens
 
-    def pair(self, code: str, device: str) -> str | None:
-        if not secrets.compare_digest(code, self.code):
-            return None
-        token = secrets.token_urlsafe(32)
-        digest = hashlib.sha256(token.encode()).hexdigest()
+    def pair(self, code: str, device: str, source: str = "unknown") -> str | None:
+        now = time.monotonic()
         with self._lock:
-            self._tokens[digest] = {
+            attempts = self._failures[source]
+            while attempts and now - attempts[0] > self.FAILURE_WINDOW:
+                attempts.popleft()
+            if len(attempts) >= self.MAX_FAILURES:
+                raise PairingRateLimited(source)
+            if not secrets.compare_digest(code.encode(), self.code.encode()):
+                attempts.append(now)
+                self._total_failures += 1
+                if self._total_failures >= self.ROTATE_AFTER_FAILURES:
+                    self.code = self._new_code()
+                    self._total_failures = 0
+                    print(f"Pairing code rotated after repeated failures: {self.code}")
+                return None
+            self._failures.pop(source, None)
+            token = secrets.token_urlsafe(32)
+            self._tokens[auth.hash_token(token)] = {
                 "device": device[:80],
                 "paired_at": int(time.time()),
             }
-            self._save()
+            auth.save_tokens(self._tokens)
         return token
 
     def devices(self) -> list[dict[str, Any]]:
@@ -92,6 +108,11 @@ class BridgeConfig:
     verbose: bool
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+MAX_REQUEST_BYTES = 4096
+screenshot_lock = threading.Lock()
+
+
 class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
     store: PairingStore
     config: BridgeConfig
@@ -101,38 +122,50 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self) -> None:
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.end_headers()
+    def _is_local_request(self) -> bool:
+        """Trust loopback only when the Host header rules out DNS rebinding."""
+        if not auth.is_loopback(self.client_address[0]):
+            return False
+        hostname = self.headers.get("Host", "").rsplit(":", 1)[0]
+        if hostname.startswith("[") and not hostname.endswith("]"):
+            hostname += "]"
+        return hostname in LOCAL_HOSTS
+
+    def _authorized(self) -> bool:
+        if not self.config.require_pairing or self._is_local_request():
+            return True
+        return self.store.verify(auth.bearer_token(self.headers))
+
+    def _require_auth(self) -> bool:
+        if self._authorized():
+            return True
+        self._json(401, {"error": "unauthorized"})
+        return False
 
     def do_GET(self) -> None:
         if self.path == "/api/info":
-            self._json(
-                200,
-                {
-                    "name": self.config.name,
-                    "version": APP_VERSION,
-                    "pairing_code": self.store.code,
-                    "udp_port": self.config.udp_port,
-                    "http_port": self.config.http_port,
-                    "pairing_required": self.config.require_pairing,
-                },
-            )
+            info: dict[str, Any] = {
+                "name": self.config.name,
+                "version": APP_VERSION,
+                "udp_port": self.config.udp_port,
+                "http_port": self.config.http_port,
+                "pairing_required": self.config.require_pairing,
+            }
+            if self._is_local_request():
+                info["pairing_code"] = self.store.code
+            self._json(200, info)
+            return
+        if not self._require_auth():
             return
         if self.path == "/api/devices":
             self._json(200, {"devices": self.store.devices()})
-            return
-        if self.path == "/api/session":
+        elif self.path == "/api/session":
             self._json(200, current_session())
-            return
-        if self.path == "/api/screenshot/latest":
+        elif self.path == "/api/screenshot/latest":
             try:
                 body = SCREENSHOT_FILE.read_bytes()
             except OSError:
@@ -141,42 +174,67 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
-            return
-        self._json(404, {"error": "not_found"})
+        else:
+            self._json(404, {"error": "not_found"})
+
+    def _read_json(self) -> dict[str, Any] | None:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= MAX_REQUEST_BYTES:
+                return None
+            request = json.loads(self.rfile.read(size))
+        except (ValueError, json.JSONDecodeError):
+            return None
+        return request if isinstance(request, dict) else None
 
     def do_POST(self) -> None:
         if self.path == "/api/screenshot":
-            try:
-                SCREENSHOT_FILE.parent.mkdir(parents=True, exist_ok=True)
-                environment = os.environ.copy()
-                environment.setdefault("WAYLAND_DISPLAY", "wayland-0")
-                subprocess.run(
-                    ["spectacle", "--background", "--nonotify", "--fullscreen",
-                     "--output", str(SCREENSHOT_FILE)],
-                    check=True,
-                    timeout=15,
-                    env=environment,
-                )
-            except (OSError, subprocess.SubprocessError) as error:
-                self._json(500, {"error": "screenshot_failed", "detail": str(error)})
-                return
-            self._json(200, {"ready": True, "url": "/api/screenshot/latest"})
-            return
-        if self.path != "/api/pair":
+            if self._require_auth():
+                self._take_screenshot()
+        elif self.path == "/api/pair":
+            self._pair()
+        else:
             self._json(404, {"error": "not_found"})
-            return
+
+    def _take_screenshot(self) -> None:
+        environment = os.environ.copy()
+        environment.setdefault("WAYLAND_DISPLAY", "wayland-0")
+        environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
         try:
-            size = int(self.headers.get("Content-Length", "0"))
-            request = json.loads(self.rfile.read(size))
-            code = str(request["code"])
-            device = str(request.get("device", "unknown"))
-        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+            SCREENSHOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            commands = screenshot_commands(SCREENSHOT_FILE)
+            if not commands:
+                raise OSError("install spectacle, grim, or gnome-screenshot")
+            with screenshot_lock:
+                for index, command in enumerate(commands):
+                    try:
+                        subprocess.run(command, check=True, timeout=15, env=environment)
+                        break
+                    except (OSError, subprocess.SubprocessError):
+                        if index == len(commands) - 1:
+                            raise
+        except (OSError, subprocess.SubprocessError) as error:
+            self._json(500, {"error": "screenshot_failed", "detail": str(error)})
+            return
+        self._json(200, {"ready": True, "url": "/api/screenshot/latest"})
+
+    def _pair(self) -> None:
+        request = self._read_json()
+        if request is None or "code" not in request:
             self._json(400, {"error": "invalid_request"})
             return
-
-        token = self.store.pair(code, device)
+        try:
+            token = self.store.pair(
+                str(request["code"]),
+                str(request.get("device", "unknown")),
+                self.client_address[0],
+            )
+        except PairingRateLimited:
+            self._json(429, {"error": "too_many_attempts"})
+            return
         if token is None:
             self._json(403, {"error": "invalid_pairing_code"})
             return
@@ -184,6 +242,20 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         return
+
+
+def screenshot_commands(output: Path) -> list[list[str]]:
+    """Return screenshot commands for the installed desktop tools, best first."""
+    candidates = [
+        ("spectacle", ["--background", "--nonotify", "--fullscreen", "--output"]),
+        ("grim", []),
+        ("gnome-screenshot", ["--file"]),
+    ]
+    return [
+        [path, *arguments, str(output)]
+        for name, arguments in candidates
+        if (path := shutil.which(name))
+    ]
 
 
 def current_session() -> dict[str, Any]:
@@ -275,8 +347,10 @@ def current_session() -> dict[str, Any]:
     }
 
 
-class LocalHTTPServer(http.server.HTTPServer):
-    """Avoid reverse-DNS lookup during startup on local-only networks."""
+class LocalHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """Threaded server that avoids reverse-DNS lookup on local-only networks."""
+
+    daemon_threads = True
 
     def server_bind(self) -> None:
         socketserver.TCPServer.server_bind(self)
@@ -308,7 +382,6 @@ class DiscoveryResponder:
                     {
                         "name": self.config.name,
                         "version": APP_VERSION,
-                        "pairing_code": self.store.code,
                         "udp_port": self.config.udp_port,
                         "http_port": self.config.http_port,
                     },
@@ -322,6 +395,84 @@ class DiscoveryResponder:
         self.socket.close()
 
 
+class ActionRunner:
+    """Inject host keystrokes off the event loop so input packets never stall."""
+
+    KEYS = {"steam_menu": "shift+Tab", "screenshot": "F12"}
+    WTYPE_KEYS = {
+        "steam_menu": ["-M", "shift", "-k", "tab", "-m", "shift"],
+        "screenshot": ["-k", "F12"],
+    }
+    DEBOUNCE_SECONDS = 0.3
+    TOOLS_DIR = Path.home() / ".local/opt/musely-gamepad/tools/usr"
+
+    def __init__(self) -> None:
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="action")
+        self._last_run: dict[str, float] = {}
+
+    def submit(self, action: Any) -> None:
+        if not isinstance(action, str) or action not in self.KEYS:
+            return
+        now = time.monotonic()
+        if now - self._last_run.get(action, 0.0) < self.DEBOUNCE_SECONDS:
+            return
+        self._last_run[action] = now
+        self._executor.submit(self._run, action)
+
+    def environment(self) -> dict[str, str]:
+        """Use the Steam session's XWayland display, which a service lacks."""
+        environment = os.environ.copy()
+        runtime_dir = Path(environment.setdefault(
+            "XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+        environment.setdefault("DISPLAY", ":0")
+        if "XAUTHORITY" not in environment:
+            auth_files = list(runtime_dir.glob("xauth_*"))
+            if auth_files:
+                newest = max(auth_files, key=lambda path: path.stat().st_mtime)
+                environment["XAUTHORITY"] = str(newest)
+        library = self.TOOLS_DIR / "lib/x86_64-linux-gnu"
+        if library.exists():
+            existing = environment.get("LD_LIBRARY_PATH")
+            environment["LD_LIBRARY_PATH"] = (
+                f"{library}:{existing}" if existing else str(library))
+        return environment
+
+    def _find_xdotool(self) -> str | None:
+        local = self.TOOLS_DIR / "bin/xdotool"
+        return shutil.which("xdotool") or (str(local) if local.exists() else None)
+
+    def _commands(self, action: str) -> list[list[str]]:
+        commands: list[list[str]] = []
+        xdotool = self._find_xdotool()
+        if xdotool:
+            commands.append([xdotool, "key", self.KEYS[action]])
+        wtype = shutil.which("wtype")
+        if wtype:
+            commands.append([wtype, *self.WTYPE_KEYS[action]])
+        if action == "steam_menu":
+            steam = shutil.which("steam")
+            if steam:
+                commands.append([steam, "steam://open/overlay"])
+        return commands
+
+    def _run(self, action: str) -> None:
+        environment = self.environment()
+        commands = self._commands(action)
+        if not commands:
+            print(f"Action {action} unavailable: install xdotool or wtype")
+            return
+        for command in commands:
+            try:
+                subprocess.run(
+                    command, check=True, timeout=5, env=environment,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                return
+            except (OSError, subprocess.SubprocessError):
+                continue
+        print(f"Action {action} failed with every input method")
+
+
 class PacketProtocol(asyncio.DatagramProtocol):
     def __init__(self, store: PairingStore, config: BridgeConfig) -> None:
         self.store = store
@@ -330,6 +481,7 @@ class PacketProtocol(asyncio.DatagramProtocol):
         self._packet_count = 0
         self._last_report = time.monotonic()
         self._states: dict[str, ControllerState] = {}
+        self.actions = ActionRunner()
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
@@ -371,8 +523,7 @@ class PacketProtocol(asyncio.DatagramProtocol):
                         float(packet.get("timestamp", time.monotonic())),
                     )
             elif packet["type"] == "action":
-                action = packet.get("action")
-                self._run_action(action)
+                self.actions.submit(packet.get("action"))
         except (TypeError, ValueError):
             return
         self._packet_count += 1
@@ -385,71 +536,6 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 )
                 self._packet_count = 0
                 self._last_report = now
-
-    def _run_action(self, action: Any) -> None:
-        local_xdotool = Path.home() / (
-            ".local/opt/musely-gamepad/tools/usr/bin/xdotool"
-        )
-        xdotool = shutil.which("xdotool") or (
-            str(local_xdotool) if local_xdotool.exists() else None
-        )
-        environment = os.environ.copy()
-        environment.setdefault("DISPLAY", ":0")
-        if "XAUTHORITY" not in environment:
-            auth_files = sorted(Path(
-                environment.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-            ).glob("xauth_*"))
-            if auth_files:
-                environment["XAUTHORITY"] = str(auth_files[0])
-        local_library = Path.home() / (
-            ".local/opt/musely-gamepad/tools/usr/lib/x86_64-linux-gnu"
-        )
-        if local_library.exists():
-            environment["LD_LIBRARY_PATH"] = (
-                str(local_library)
-                + (":" + environment["LD_LIBRARY_PATH"]
-                   if environment.get("LD_LIBRARY_PATH") else "")
-            )
-        xdotool_commands = {
-            "steam_menu": "shift+Tab",
-            "screenshot": "F12",
-        }
-        wtype_commands = {
-            "steam_menu": ["-M", "shift", "-k", "tab", "-m", "shift"],
-            "screenshot": ["-k", "F12"],
-        }
-        if not isinstance(action, str) or action not in xdotool_commands:
-            return
-        wtype = shutil.which("wtype")
-        if not xdotool and not wtype:
-            if action == "steam_menu":
-                steam = shutil.which("steam") or "/mnt/steam-library/SteamClient/steam.sh"
-                try:
-                    subprocess.run(
-                        [steam, "steam://open/overlay"],
-                        check=True,
-                        timeout=5,
-                        env=environment,
-                    )
-                    return
-                except (OSError, subprocess.SubprocessError) as error:
-                    print(f"Steam overlay URI failed: {error}")
-            print(f"Action {action} unavailable: install xdotool or wtype")
-            return
-        try:
-            command = (
-                [xdotool, "key", xdotool_commands[action]]
-                if xdotool
-                else [wtype, *wtype_commands[action]]
-            )
-            subprocess.run(
-                command,
-                check=True,
-                timeout=2,
-                env=environment,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            print(f"Action {action} failed: {error}")
 
     def error_received(self, exc: Exception) -> None:
         print(f"UDP receive error: {exc}")

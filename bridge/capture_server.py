@@ -7,7 +7,6 @@ import argparse
 from collections import deque
 import io
 import json
-import os
 import secrets
 import shutil
 import subprocess
@@ -23,6 +22,8 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst
 from PIL import Image
+
+import auth
 
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
@@ -128,6 +129,15 @@ class ReplayBuffer:
 class StreamHandler(BaseHTTPRequestHandler):
     frame = LatestFrame()
     replay = ReplayBuffer()
+    require_pairing = True
+
+    def _authorized(self) -> bool:
+        if not self.require_pairing or auth.is_loopback(self.client_address[0]):
+            return True
+        if auth.is_paired(auth.bearer_token(self.headers)):
+            return True
+        self._json(401, {"error": "unauthorized"})
+        return False
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode()
@@ -139,6 +149,8 @@ class StreamHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._authorized():
+            return
         parsed = urlparse(self.path)
         if parsed.path == "/replay/status":
             self._json(200, self.replay.status())
@@ -170,7 +182,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             while True:
                 jpeg = self.frame.get()
                 if jpeg is None:
-                    threading.Event().wait(0.05)
+                    time.sleep(0.05)
                     continue
                 self.wfile.write(b"--frame\r\n")
                 self.wfile.write(b"Content-Type: image/jpeg\r\n")
@@ -178,21 +190,23 @@ class StreamHandler(BaseHTTPRequestHandler):
                 self.wfile.write(jpeg)
                 self.wfile.write(b"\r\n")
                 self.wfile.flush()
-                threading.Event().wait(0.04)
+                time.sleep(0.04)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
     def do_POST(self) -> None:
+        if not self._authorized():
+            return
         if self.path != "/replay/state":
             self._json(404, {"error": "not_found"})
             return
         try:
-            size = int(self.headers.get("Content-Length", "0"))
+            size = min(int(self.headers.get("Content-Length", "0")), 4096)
             request = json.loads(self.rfile.read(size) or b"{}")
             paused = bool(request.get("paused", False))
             position = request.get("position")
             self._json(200, self.replay.set_state(paused, position))
-        except (ValueError, TypeError, json.JSONDecodeError):
+        except (ValueError, TypeError, AttributeError, json.JSONDecodeError):
             self._json(400, {"error": "invalid_request"})
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -315,7 +329,6 @@ class PortalCapture:
         if not streams:
             raise CaptureError("The portal returned no selected window stream")
         node_id, properties = streams[0]
-        restore_token = started.get("persist_mode")
         return session_handle, properties, int(node_id)
 
     def open_pipewire(self, session_handle: str) -> int:
@@ -394,6 +407,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--game-id", required=True, help="Steam app id or profile name")
     parser.add_argument("--http-host", default="0.0.0.0")
     parser.add_argument("--http-port", type=int, default=38128)
+    parser.add_argument("--allow-unpaired", action="store_true")
     return parser.parse_args()
 
 
@@ -408,6 +422,7 @@ def main() -> None:
     frame = LatestFrame()
     StreamHandler.frame = frame
     StreamHandler.replay = ReplayBuffer()
+    StreamHandler.require_pairing = not args.allow_unpaired
     server = ThreadingHTTPServer((args.http_host, args.http_port), StreamHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"Capture stream available at http://0.0.0.0:{args.http_port}/capture.mjpg")

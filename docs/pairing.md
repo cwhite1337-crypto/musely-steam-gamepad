@@ -17,7 +17,7 @@ The bridge prints a six-digit pairing code and exposes:
 | --- | ---: | --- |
 | UDP | 38127 | Paired controller and motion packets |
 | HTTP | 38129 | Discovery, pairing, and bridge information |
-| HTTP | 38128 | Captured-window MJPEG stream |
+| HTTP | 38128 | Captured-window MJPEG stream and instant replay |
 | UDP | 38130 | Dependency-free LAN discovery broadcast |
 
 When `zeroconf` is installed, the bridge advertises the mDNS service
@@ -25,7 +25,8 @@ When `zeroconf` is installed, the bridge advertises the mDNS service
 entering an IP address.
 The Android client also broadcasts `MUSELY_DISCOVER` to `38130/udp`, so it can
 find the bridge even when mDNS support is unavailable. The response includes
-the bridge address and current pairing code.
+the bridge name and ports but never the pairing code; the user types the code
+shown on the host.
 
 The default Musely ports (`38127/udp`, `38128/tcp`, and `38129/tcp`) are
 independent of Sunshine/Moonlight's streaming ports, so both services can run
@@ -37,10 +38,16 @@ selection and input-isolation guidance.
 1. Discover `_musely._tcp.local.`, broadcast `MUSELY_DISCOVER`, or enter the
    bridge IP manually.
 2. Request `GET /api/info`.
-3. Show the user a six-digit code field.
+3. Show the user a six-digit code field. `GET /api/info` includes
+   `pairing_code` only for requests from the bridge's own machine (the Decky
+   plugin uses this to display it).
 4. Send `POST /api/pair` with the code and device name.
 5. Store the returned device token in protected local storage.
-6. Include the token in every UDP packet.
+6. Include the token in every UDP packet and send it as
+   `Authorization: Bearer <token>` on every other bridge request
+   (`/api/session`, `/api/screenshot`, `/api/screenshot/latest`,
+   `/replay/*`, and `/capture.mjpg`). Requests without a paired token receive
+   `401`.
 
 Example:
 
@@ -54,12 +61,17 @@ The response contains a token:
 {"token":"device-token","udp_port":38127}
 ```
 
+Pairing attempts are limited to five failures per minute per address (then
+`429`), and the code rotates after repeated failures from any source.
 Tokens are stored as hashes by the bridge. Pairing data is kept in
 `~/.config/musely-gamepad/paired-devices.json`.
 
 ## Security boundaries
 
-Pairing is intended for a trusted home LAN in release 0.1. The bridge does not
+Pairing is intended for a trusted home LAN. Local-only trust is granted to
+loopback requests whose `Host` header is `127.0.0.1`, `localhost`, or `[::1]`,
+which blocks DNS-rebinding from a web page, and the bridge sends no CORS
+headers. The bridge does not
 expose itself to the public internet. Future releases should add encrypted
 transport, device removal, code expiration, and a confirmation prompt on the
 bridge.

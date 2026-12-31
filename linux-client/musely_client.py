@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import pathlib
 import socket
 import threading
@@ -57,12 +58,12 @@ class MjpegReader:
         self.running = False
         self.thread: threading.Thread | None = None
 
-    def start(self, url: str) -> None:
+    def start(self, url: str, token: str = "") -> None:
         self.stop()
         self.running = True
         self.thread = threading.Thread(
             target=self._read,
-            args=(url,),
+            args=(url, token),
             name="mjpeg-reader",
             daemon=True,
         )
@@ -71,9 +72,11 @@ class MjpegReader:
     def stop(self) -> None:
         self.running = False
 
-    def _read(self, url: str) -> None:
+    def _read(self, url: str, token: str) -> None:
         try:
-            with urllib.request.urlopen(url, timeout=3) as response:
+            request = urllib.request.Request(
+                url, headers={"Authorization": f"Bearer {token}"} if token else {})
+            with urllib.request.urlopen(request, timeout=3) as response:
                 frame = bytearray()
                 previous = -1
                 reading = False
@@ -191,7 +194,9 @@ class MuselyWindow(Gtk.Window):
                 result = json.loads(response.read())
             token = str(result["token"])
             TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-            TOKEN_FILE.write_text(json.dumps({"token": token}, indent=2))
+            descriptor = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w") as handle:
+                handle.write(json.dumps({"token": token}, indent=2))
             GLib.idle_add(self._pair_succeeded, host, token)
         except Exception as error:
             GLib.idle_add(self.status.set_text, f"Pairing failed: {error}")
@@ -225,7 +230,8 @@ class MuselyWindow(Gtk.Window):
         self.status.set_text(f"Connected to {host}")
         self.udp.send({"type": "hello", "device": "linux", "app_version": "0.1.0"})
         self.capture_reader = MjpegReader(self.image, self.status)
-        self.capture_reader.start(f"http://{host}:{CAPTURE_PORT}/capture.mjpg")
+        self.capture_reader.start(
+            f"http://{host}:{CAPTURE_PORT}/capture.mjpg", self.udp.token)
 
     def on_key(
         self,

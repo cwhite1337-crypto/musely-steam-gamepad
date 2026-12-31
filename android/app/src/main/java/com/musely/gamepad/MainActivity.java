@@ -483,7 +483,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void loadCurrentGameGuides() {
-        String bridgeHost = host == null ? "" : host.getText().toString().trim();
+        String bridgeHost = bridgeHost();
         if (bridgeHost.isEmpty()) {
             showGuidePanel("https://steamcommunity.com", "Steam Community");
             return;
@@ -491,29 +491,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
         companionStatus.setText("Finding the current Steam game...");
         new Thread(() -> {
             try {
-                HttpURLConnection connection = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/session").openConnection();
-                connection.setConnectTimeout(2500);
-                connection.setReadTimeout(2500);
-                connection.connect();
-                StringBuilder body = new StringBuilder();
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(connection.getInputStream()))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        body.append(line);
-                    }
-                } finally {
-                    connection.disconnect();
-                }
-                JSONObject session = new JSONObject(body.toString());
+                JSONObject session = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridgeHost + ":38129/api/session", "GET", null, 2500),
+                        java.nio.charset.StandardCharsets.UTF_8));
                 String name = session.optString("name", "Steam Community");
                 String guideUrl = session.optString(
                         "guide_url", "https://steamcommunity.com");
                 runOnUiThread(() -> showGuidePanel(guideUrl, name));
             } catch (Exception error) {
-                runOnUiThread(() -> showGuidePanel(
-                        "https://steamcommunity.com", "Steam Community"));
+                runOnUiThread(() -> {
+                    companionStatus.setText("Host game unavailable: " + error.getMessage());
+                    showGuidePanel("https://steamcommunity.com", "Steam Community");
+                });
             }
         }).start();
     }
@@ -556,7 +545,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         state.setPadding(16, 12, 16, 12);
         shell.addView(state);
 
-        String bridgeHost = host == null ? "" : host.getText().toString().trim();
+        String bridgeHost = bridgeHost();
         VideoView replayVideo = null;
         MjpegView livePreview = null;
         SeekBar timeline = null;
@@ -576,8 +565,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
             playback.addView(playPause, new LinearLayout.LayoutParams(0, 82, 1.0f));
             shell.addView(playback);
             if (!bridgeHost.isEmpty()) {
+                java.util.Map<String, String> authHeaders = new java.util.HashMap<>();
+                authHeaders.put("Authorization", "Bearer " + bridgeToken());
                 replayVideo.setVideoURI(Uri.parse(
-                        "http://" + bridgeHost + ":38128/replay/playback?seconds=30"));
+                        "http://" + bridgeHost + ":38128/replay/playback?seconds=30"),
+                        authHeaders);
                 VideoView video = replayVideo;
                 SeekBar scrubber = timeline;
                 Button toggle = playPause;
@@ -629,7 +621,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             livePreview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             shell.addView(livePreview, new LinearLayout.LayoutParams(-1, 0, 1.0f));
             if (!bridgeHost.isEmpty()) {
-                livePreview.start("http://" + bridgeHost + ":38128/capture.mjpg");
+                livePreview.start("http://" + bridgeHost + ":38128/capture.mjpg", bridgeToken());
             } else {
                 state.setText("Connect to a bridge to view the capture stream.");
             }
@@ -678,25 +670,73 @@ public final class MainActivity extends Activity implements SensorEventListener 
         showFullscreenDialog(dialog);
     }
 
-    private void sendReplayState(String bridgeHost, boolean paused, int positionMs) {
-        new Thread(() -> {
-            try {
-                HttpURLConnection connection = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38128/replay/state").openConnection();
-                connection.setRequestMethod("POST");
+    private String bridgeHost() {
+        return host == null ? "" : host.getText().toString().trim();
+    }
+
+    private String bridgeToken() {
+        return getPreferences(MODE_PRIVATE).getString("bridge_token", "");
+    }
+
+    private HttpURLConnection openBridge(String url, String method, int readTimeoutMs)
+            throws java.io.IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod(method);
+        connection.setConnectTimeout(3000);
+        connection.setReadTimeout(readTimeoutMs);
+        String token = bridgeToken();
+        if (!token.isEmpty()) {
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+        }
+        return connection;
+    }
+
+    private byte[] bridgeRequest(String url, String method, byte[] body, int readTimeoutMs)
+            throws java.io.IOException {
+        HttpURLConnection connection = openBridge(url, method, readTimeoutMs);
+        try {
+            if (body != null) {
                 connection.setDoOutput(true);
-                connection.setConnectTimeout(2000);
-                connection.setReadTimeout(2000);
-                byte[] body = ("{\"paused\":" + paused
-                        + ",\"position\":" + (positionMs / 1000.0) + "}").getBytes();
                 connection.setFixedLengthStreamingMode(body.length);
                 connection.setRequestProperty("Content-Type", "application/json");
-                connection.connect();
                 try (OutputStream output = connection.getOutputStream()) {
                     output.write(body);
                 }
-                connection.getResponseCode();
-                connection.disconnect();
+            }
+            int status = connection.getResponseCode();
+            if (status == 401) {
+                throw new java.io.IOException("Pair with this bridge again");
+            }
+            if (status >= 300) {
+                throw new java.io.IOException("Bridge returned HTTP " + status);
+            }
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream input = connection.getInputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    bytes.write(buffer, 0, count);
+                }
+            }
+            return bytes.toByteArray();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private byte[] captureHostScreenshot(String bridgeHost) throws java.io.IOException {
+        String base = "http://" + bridgeHost + ":38129/api/screenshot";
+        bridgeRequest(base, "POST", new byte[0], 15000);
+        return bridgeRequest(base + "/latest", "GET", null, 10000);
+    }
+
+    private void sendReplayState(String bridgeHost, boolean paused, int positionMs) {
+        new Thread(() -> {
+            try {
+                byte[] body = ("{\"paused\":" + paused
+                        + ",\"position\":" + (positionMs / 1000.0) + "}").getBytes();
+                bridgeRequest("http://" + bridgeHost + ":38128/replay/state",
+                        "POST", body, 2000);
             } catch (Exception ignored) {
                 // Playback remains local if the host state endpoint is unavailable.
             }
@@ -755,41 +795,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
         dialog.setContentView(shell);
         showFullscreenDialog(dialog);
 
-        String bridgeHost = host == null ? "" : host.getText().toString().trim();
+        String bridgeHost = bridgeHost();
         if (bridgeHost.isEmpty()) {
             state.setText("Connect to a bridge before requesting a screenshot.");
             return;
         }
         new Thread(() -> {
             try {
-                HttpURLConnection capture = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/screenshot").openConnection();
-                capture.setRequestMethod("POST");
-                capture.setDoOutput(true);
-                capture.setConnectTimeout(3000);
-                capture.setReadTimeout(15000);
-                capture.connect();
-                if (capture.getResponseCode() >= 300) {
-                    throw new IllegalStateException("Screenshot capture failed");
-                }
-                capture.disconnect();
-
-                HttpURLConnection download = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/screenshot/latest")
-                        .openConnection();
-                download.setConnectTimeout(3000);
-                download.connect();
-                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                try (java.io.InputStream input = download.getInputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        bytes.write(buffer, 0, count);
-                    }
-                } finally {
-                    download.disconnect();
-                }
-                capturedBytes[0] = bytes.toByteArray();
+                capturedBytes[0] = captureHostScreenshot(bridgeHost);
                 Bitmap bitmap = BitmapFactory.decodeByteArray(
                         capturedBytes[0], 0, capturedBytes[0].length);
                 runOnUiThread(() -> {
@@ -801,70 +814,26 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     }
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> state.setText(
-                        "Screenshot failed. Check the host display capture permission."));
+                runOnUiThread(() -> state.setText("Screenshot failed: " + error.getMessage()));
             }
         }).start();
     }
 
     private void saveCurrentHostCapture(String prefix, Button saveButton) {
-        String bridgeHost = host == null ? "" : host.getText().toString().trim();
+        String bridgeHost = bridgeHost();
         new Thread(() -> {
             try {
-                if ("replay".equals(prefix)) {
-                    HttpURLConnection download = (HttpURLConnection) new URL(
-                            "http://" + bridgeHost + ":38128/replay/export?seconds=30")
-                            .openConnection();
-                    download.setConnectTimeout(3000);
-                    download.setReadTimeout(45000);
-                    download.connect();
-                    if (download.getResponseCode() >= 300) {
-                        throw new IllegalStateException("Replay export failed");
-                    }
-                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                    try (java.io.InputStream input = download.getInputStream()) {
-                        byte[] buffer = new byte[8192];
-                        int count;
-                        while ((count = input.read(buffer)) != -1) {
-                            bytes.write(buffer, 0, count);
-                        }
-                    } finally {
-                        download.disconnect();
-                    }
-                    latestSavedCapture = saveBytesToPhone(
-                            bytes.toByteArray(), prefix, ".mp4");
-                    runOnUiThread(() -> saveButton.setText(
-                            latestSavedCapture == null ? "SAVE FAILED" : "SAVED REPLAY"));
-                    return;
-                }
-                HttpURLConnection capture = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/screenshot").openConnection();
-                capture.setRequestMethod("POST");
-                capture.setDoOutput(true);
-                capture.setConnectTimeout(3000);
-                capture.setReadTimeout(15000);
-                capture.connect();
-                if (capture.getResponseCode() >= 300) {
-                    throw new IllegalStateException("Capture failed");
-                }
-                capture.disconnect();
-                HttpURLConnection download = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/screenshot/latest")
-                        .openConnection();
-                download.connect();
-                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                try (java.io.InputStream input = download.getInputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        bytes.write(buffer, 0, count);
-                    }
-                } finally {
-                    download.disconnect();
-                }
-                latestSavedCapture = saveBytesToPhone(bytes.toByteArray(), prefix);
+                boolean replay = "replay".equals(prefix);
+                byte[] bytes = replay
+                        ? bridgeRequest("http://" + bridgeHost
+                                + ":38128/replay/export?seconds=30", "GET", null, 45000)
+                        : captureHostScreenshot(bridgeHost);
+                latestSavedCapture = replay
+                        ? saveBytesToPhone(bytes, prefix, ".mp4")
+                        : saveBytesToPhone(bytes, prefix);
+                String saved = replay ? "SAVED REPLAY" : "SAVED SCREENSHOT";
                 runOnUiThread(() -> saveButton.setText(
-                        latestSavedCapture == null ? "SAVE FAILED" : "SAVED SCREENSHOT"));
+                        latestSavedCapture == null ? "SAVE FAILED" : saved));
             } catch (Exception ignored) {
                 latestSavedCapture = null;
                 runOnUiThread(() -> saveButton.setText("SAVE FAILED"));
@@ -998,16 +967,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
                         new String(response.getData(), 0, response.getLength(),
                                 java.nio.charset.StandardCharsets.UTF_8));
                 String discoveredHost = response.getAddress().getHostAddress();
-                String discoveredCode = info.optString("pairing_code", "");
                 runOnUiThread(() -> {
                     host.setText(discoveredHost);
                     getPreferences(MODE_PRIVATE).edit()
                             .putString("bridge_host", discoveredHost)
                             .apply();
-                    if (!discoveredCode.isEmpty()) {
-                        pairCode.setText(discoveredCode);
-                    }
-                    status.setText("Found " + info.optString("name", "Musely bridge"));
+                    pairCode.requestFocus();
+                    status.setText("Found " + info.optString("name", "Musely bridge")
+                            + ". Enter the code shown on the host.");
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> status.setText(
