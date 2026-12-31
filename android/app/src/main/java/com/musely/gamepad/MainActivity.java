@@ -670,6 +670,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gameplayAch = null;
         gameplayAchBar = null;
         kbShift = kbCtrl = kbAlt = kbFn = false;
+        recreate();
     }
 
     private void echoInput(String label) {
