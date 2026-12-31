@@ -29,6 +29,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -50,12 +51,14 @@ import java.net.URL;
 
 public final class MainActivity extends Activity implements SensorEventListener {
     private static final int STEAM_BLUE = Color.rgb(102, 192, 244);
-    private static final int BG = Color.rgb(23, 29, 37);
-    private static final int TEXT = Color.rgb(235, 235, 235);
-    private static final int MUTED = Color.rgb(160, 172, 184);
-    private static final int CARD = Color.rgb(31, 40, 50);
-    private static final int CARD_PRESSED = Color.rgb(45, 60, 76);
-    private static final int ACTIVE_TAB = Color.rgb(45, 93, 128);
+    private static final int BG = Color.rgb(27, 40, 56);
+    private static final int BG_DEEP = Color.rgb(23, 26, 33);
+    private static final int TEXT = Color.rgb(199, 213, 224);
+    private static final int MUTED = Color.rgb(139, 155, 170);
+    private static final int CARD = Color.rgb(34, 49, 68);
+    private static final int CARD_PRESSED = Color.rgb(49, 70, 94);
+    private static final int ACTIVE_TAB = Color.rgb(61, 108, 142);
+    private static final int STEAM_GREEN = Color.rgb(117, 176, 34);
     private static final int GOOD = Color.rgb(109, 220, 130);
     private static final int BAD = Color.rgb(240, 128, 128);
     private final UdpSender sender = new UdpSender();
@@ -234,12 +237,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View createCompanionLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
-        root.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable backdrop = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[] {BG, Color.rgb(23, 29, 37)});
+        root.setBackground(backdrop);
+        root.setPadding(0, 0, 0, 0);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView brand = text("MUSELY", 16, TEXT, true);
+        header.setBackgroundColor(BG_DEEP);
+        header.setPadding(dp(16), 0, dp(14), 0);
+        TextView brand = text("MUSELY", 16, Color.WHITE, true);
         brand.setLetterSpacing(0.14f);
         header.addView(brand);
         gameLabel = text("No game detected", 12, MUTED, false);
@@ -272,12 +279,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
         header.addView(padPill, pillParams());
         header.addView(gyroPill, pillParams());
         header.addView(connPill, pillParams());
-        root.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(48)));
+        View accentLine = new View(this);
+        accentLine.setBackgroundColor(Color.argb(160, 102, 192, 244));
+        root.addView(accentLine, new LinearLayout.LayoutParams(-1, dp(1)));
 
         LinearLayout body = new LinearLayout(this);
+        body.setPadding(dp(10), dp(4), dp(14), 0);
         LinearLayout rail = new LinearLayout(this);
         rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setPadding(0, dp(6), dp(10), dp(6));
+        rail.setPadding(0, dp(6), dp(12), dp(6));
 
         ViewFlipper pages = new ViewFlipper(this);
         pages.setAnimateFirstView(false);
@@ -303,8 +314,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         companionStatus.setSingleLine(true);
         companionStatus.setEllipsize(TextUtils.TruncateAt.END);
         companionStatus.setPadding(dp(14), 0, dp(14), 0);
-        companionStatus.setBackground(roundRect(Color.rgb(27, 55, 78), dp(8)));
-        root.addView(companionStatus, new LinearLayout.LayoutParams(-1, dp(36)));
+        companionStatus.setBackgroundColor(BG_DEEP);
+        root.addView(companionStatus, new LinearLayout.LayoutParams(-1, dp(34)));
 
         updatePageSelection(0);
         loadProfile();
@@ -763,7 +774,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             String detail = !game.isEmpty() ? "Playing " + game
                     : status.equals("unknown") ? "" : capitalize(status);
             if (!detail.isEmpty()) {
-                labels.addView(text(detail, 10, game.isEmpty() ? MUTED : STEAM_BLUE, false));
+                labels.addView(text(detail, 10, game.isEmpty() ? MUTED : Color.rgb(144, 186, 60), false));
             }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
             if (unread > 0) {
@@ -790,8 +801,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private int statusColor(String status) {
         switch (status) {
             case "online":
-            case "play":
                 return Color.rgb(87, 203, 222);
+            case "play":
+                return Color.rgb(144, 186, 60);
             case "away":
             case "snooze":
             case "busy":
@@ -1070,7 +1082,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(android.view.Gravity.CENTER);
         tile.setPadding(dp(10), dp(8), dp(10), dp(8));
-        tile.setBackground(pressable(CARD, CARD_PRESSED, dp(14)));
+        tile.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
         tile.setClickable(true);
         tile.setOnClickListener(view -> {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -1123,8 +1135,20 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             boolean selected = index == selectedPage;
             tab.setTextColor(selected ? Color.WHITE : MUTED);
-            tab.setBackground(pressable(selected ? ACTIVE_TAB : CARD,
-                    selected ? ACTIVE_TAB : CARD_PRESSED, dp(10)));
+            if (selected) {
+                GradientDrawable fill = new GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[] {ACTIVE_TAB, Color.rgb(34, 55, 76)});
+                fill.setCornerRadius(dp(6));
+                GradientDrawable bar = roundRect(STEAM_BLUE, dp(2));
+                LayerDrawable layers = new LayerDrawable(new GradientDrawable[] {fill, bar});
+                layers.setLayerInset(1, 0, dp(8), 0, dp(8));
+                layers.setLayerGravity(1, android.view.Gravity.START);
+                layers.setLayerWidth(1, dp(4));
+                tab.setBackground(layers);
+            } else {
+                tab.setBackground(pressable(Color.TRANSPARENT, CARD_PRESSED, dp(6)));
+            }
         }
     }
 
@@ -1676,11 +1700,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void stylePrimaryButton(Button button) {
-        button.setTextColor(Color.rgb(18, 30, 40));
+        button.setTextColor(Color.WHITE);
         setTextSize(button, 12);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setBackground(pressable(STEAM_BLUE, Color.rgb(140, 212, 250), dp(10)));
+        button.setBackground(pressable(STEAM_GREEN, Color.rgb(140, 200, 50), dp(6)));
     }
 
     private void styleSecondaryButton(Button button) {
@@ -1688,7 +1712,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         setTextSize(button, 11);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setBackground(pressable(Color.rgb(56, 69, 82), Color.rgb(78, 94, 110), dp(10)));
+        button.setBackground(pressable(Color.rgb(52, 80, 106), Color.rgb(70, 104, 134), dp(6)));
         button.setGravity(android.view.Gravity.CENTER);
         button.setAlpha(1.0f);
         button.setPadding(dp(12), 0, dp(12), 0);
