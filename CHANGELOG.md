@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4
 
 - Navigation regrouped into Home, Library, Social, Tools and Device, with a sub-tab strip.
 - Home has a Game Overview card: session time, total playtime, last played and news.
