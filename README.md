@@ -56,21 +56,25 @@ Names and avatars in these screenshots are masked.
 
 ## Get started
 
-1. Install the **bridge** on the PC running Steam.
-2. Install the **app** on your phone.
-3. Enter the pairing code the bridge shows. Done.
+You need **two downloads**: the app for your phone and the bridge for your Steam PC.
+Everything is on the [Releases page](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases); these buttons skip straight to the right file.
+Then follow the [Quickstart](docs/quickstart.md).
 
-Pick your download on the [Releases page](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases)
-(see [Downloads](docs/downloads.md)). Full walkthrough: [Quickstart](docs/quickstart.md).
+**1. App for your phone or handheld**
 
-| Platform | Package |
+| I have | Download |
 | --- | --- |
-| Android phone / tablet | `MuselyCompanion-Android-*.apk` |
-| Steam Deck companion | `MuselyCompanion-SteamDeck-*.tar.gz` |
-| Linux host (Ubuntu, Fedora, Arch, CachyOS, SteamOS) | `MuselyBridge-Linux-x86_64-*.tar.gz` |
-| Windows host | `MuselyBridge-Windows-Setup-*.exe` |
-| Decky Loader | `MuselyGamepad-Decky.zip` |
-| iPhone / iPad | iOS source (build in Xcode) |
+| Android phone or tablet | [MuselyCompanion-Android-v0.2.0.apk](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyCompanion-Android-v0.2.0.apk) |
+| Steam Deck | [MuselyCompanion-SteamDeck-v0.2.0.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyCompanion-SteamDeck-v0.2.0.tar.gz) |
+| iPhone or iPad | [iOS source (build in Xcode)](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyGamepad-iOS-source-v0.2.0.zip) |
+
+**2. Bridge for the PC running Steam**
+
+| My Steam PC runs | Download |
+| --- | --- |
+| Windows 10 / 11 | [MuselyBridge-Windows-Setup-v0.2.0.exe](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyBridge-Windows-Setup-v0.2.0.exe) |
+| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.0.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyBridge-Linux-x86_64-v0.2.0.tar.gz) |
+| Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyGamepad-Decky.zip) |
 
 ## How it works
 
@@ -128,4 +132,4 @@ python3 -m unittest bridge.test_input_mapping bridge.test_daemon bridge.test_gam
 
 ## License
 
-No license has been chosen yet; all rights reserved until one is added.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Icons are from [Lucide](https://lucide.dev) (ISC).

@@ -125,6 +125,7 @@ jobs:
   windows:
     name: Windows bridge
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -140,6 +141,7 @@ jobs:
         run: choco install innosetup -y --no-progress
       - name: Build Windows bridge and installer
         shell: pwsh
+        timeout-minutes: 20
         run: |
           $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
           ./packaging/build-windows.ps1
@@ -168,7 +170,24 @@ jobs:
           prerelease: true
           generate_release_notes: true
           body: |
-            **Pre-release for testing.** Musely is 0.x software: expect rough edges, and please read [docs/security.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/security.md) before using it on a network you do not trust.
+            **Pre-release for testing.** Musely is 0.x software, so expect rough edges. Please read [Security](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/security.md) before using it on a network you do not trust. New here? Start with the [Quickstart](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/quickstart.md).
 
-            Start with the [quickstart](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/quickstart.md). Verify downloads against `SHA256SUMS.txt`.
+            You need **two downloads**: the app for your phone and the bridge for your Steam PC. Pick one from each list.
+
+            ### 1. App for your phone or handheld
+            | I have | Download |
+            | --- | --- |
+            | Android phone or tablet | [MuselyCompanion-Android-${{ github.ref_name }}.apk](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyCompanion-Android-${{ github.ref_name }}.apk) |
+            | Steam Deck | [MuselyCompanion-SteamDeck-${{ github.ref_name }}.tar.gz](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyCompanion-SteamDeck-${{ github.ref_name }}.tar.gz) |
+            | iPhone or iPad | [iOS source (build in Xcode)](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyGamepad-iOS-source-${{ github.ref_name }}.zip) |
+
+            ### 2. Bridge for the PC running Steam
+            | My Steam PC runs | Download |
+            | --- | --- |
+            | Windows 10 / 11 (installer) | [MuselyBridge-Windows-Setup-${{ github.ref_name }}.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyBridge-Windows-Setup-${{ github.ref_name }}.exe) |
+            | Windows (portable) | [MuselyBridge-Windows-x86_64-${{ github.ref_name }}.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyBridge-Windows-x86_64-${{ github.ref_name }}.exe) |
+            | Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-${{ github.ref_name }}.tar.gz](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyBridge-Linux-x86_64-${{ github.ref_name }}.tar.gz) |
+            | Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/MuselyGamepad-Decky.zip) |
+
+            Everything else in the assets list below is for verification: `SHA256SUMS.txt` lets you check any download.
           files: release-assets/**/*
