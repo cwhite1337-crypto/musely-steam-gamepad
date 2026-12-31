@@ -12,7 +12,7 @@ You need two things: the **bridge** on the PC that runs Steam, and the
 | Your PC | Download |
 | --- | --- |
 | Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS and other x86_64 Linux | [`MuselyBridge-Linux-x86_64-v0.2.4.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyBridge-Linux-x86_64-v0.2.4.tar.gz), then run `packaging/install-linux.sh` |
-| Windows 10 / 11 | Not available in this release; the Windows build is paused until it can be tested on a real PC. |
+| Windows 10 / 11 | [`MuselyBridge-Windows-Setup-v0.2.4.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyBridge-Windows-Setup-v0.2.4.exe) (**untested**: built by CI but not yet run on a real PC; the installer is unsigned, so SmartScreen will warn) |
 | Steam Deck or SteamOS with Decky Loader | [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyGamepad-Decky.zip) |
 
 ## Companion app
