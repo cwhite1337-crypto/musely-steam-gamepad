@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.2.1
 
 - Redesigned interface: rail navigation, Lucide icons, four color themes.
 - Per-game notes with tags, a timer, and a Gallery for screenshots and clips.

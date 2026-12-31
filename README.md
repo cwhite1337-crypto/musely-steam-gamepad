@@ -73,17 +73,17 @@ Then follow the [Quickstart](docs/quickstart.md).
 
 | I have | Download |
 | --- | --- |
-| Android phone or tablet | [MuselyCompanion-Android-v0.2.0.apk](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyCompanion-Android-v0.2.0.apk) |
-| Steam Deck | [MuselyCompanion-SteamDeck-v0.2.0.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyCompanion-SteamDeck-v0.2.0.tar.gz) |
-| iPhone or iPad | [iOS source (build in Xcode)](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyGamepad-iOS-source-v0.2.0.zip) |
+| Android phone or tablet | [MuselyCompanion-Android-v0.2.1.apk](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyCompanion-Android-v0.2.1.apk) |
+| Steam Deck | [MuselyCompanion-SteamDeck-v0.2.1.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyCompanion-SteamDeck-v0.2.1.tar.gz) |
+| iPhone or iPad | [iOS source (build in Xcode)](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyGamepad-iOS-source-v0.2.1.zip) |
 
 **2. Bridge for the PC running Steam**
 
 | My Steam PC runs | Download |
 | --- | --- |
-| Windows 10 / 11 | [MuselyBridge-Windows-Setup-v0.2.0.exe](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyBridge-Windows-Setup-v0.2.0.exe) |
-| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.0.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyBridge-Linux-x86_64-v0.2.0.tar.gz) |
-| Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.0/MuselyGamepad-Decky.zip) |
+| Windows 10 / 11 | [MuselyBridge-Windows-Setup-v0.2.1.exe](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyBridge-Windows-Setup-v0.2.1.exe) |
+| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS | [MuselyBridge-Linux-x86_64-v0.2.1.tar.gz](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyBridge-Linux-x86_64-v0.2.1.tar.gz) |
+| Steam Deck with Decky Loader | [MuselyGamepad-Decky.zip](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.1/MuselyGamepad-Decky.zip) |
 
 ## How it works
 
