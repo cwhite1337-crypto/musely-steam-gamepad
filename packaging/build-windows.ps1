@@ -8,6 +8,8 @@ function Stamp($m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $
 Stamp "installing build tools"
 python -m pip install --progress-bar off --upgrade pyinstaller
 Stamp "installing bridge requirements"
+# vgamepad otherwise opens an interactive ViGEmBus installer and waits forever on CI.
+$env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
 python -m pip install --progress-bar off -r (Join-Path $Root "bridge/requirements.txt") vgamepad
 Stamp "building the exe"
 python -m PyInstaller `
