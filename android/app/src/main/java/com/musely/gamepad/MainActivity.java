@@ -29,6 +29,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.HapticFeedbackConstants;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -45,9 +50,14 @@ import java.net.URL;
 
 public final class MainActivity extends Activity implements SensorEventListener {
     private static final int STEAM_BLUE = Color.rgb(102, 192, 244);
-    private static final int SURFACE = Color.rgb(27, 34, 43);
+    private static final int BG = Color.rgb(23, 29, 37);
     private static final int TEXT = Color.rgb(235, 235, 235);
     private static final int MUTED = Color.rgb(160, 172, 184);
+    private static final int CARD = Color.rgb(31, 40, 50);
+    private static final int CARD_PRESSED = Color.rgb(45, 60, 76);
+    private static final int ACTIVE_TAB = Color.rgb(45, 93, 128);
+    private static final int GOOD = Color.rgb(109, 220, 130);
+    private static final int BAD = Color.rgb(240, 128, 128);
     private final UdpSender sender = new UdpSender();
     private SensorManager sensors;
     private Sensor gyroscope;
@@ -57,9 +67,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private TextView status;
     private EditText host;
     private EditText pairCode;
-    private MjpegView capture;
     private boolean connected;
     private TextView companionStatus;
+    private TextView gameLabel;
+    private TextView connPill;
+    private TextView padPill;
+    private TextView gyroPill;
+    private TextView controllerState;
+    private EditText notesField;
+    private String currentGame = "";
+    private boolean bridgeReachable;
+    private final Handler statusHandler = new Handler(Looper.getMainLooper());
     private TextView timerText;
     private final Handler timerHandler = new Handler(Looper.getMainLooper());
     private long timerStartedAt;
@@ -90,92 +108,109 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private View createLayout() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(28, 24, 28, 20);
-        layout.setBackgroundColor(Color.rgb(23, 29, 37));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(28), dp(16), dp(28), dp(16));
 
-        TextView title = new TextView(this);
-        title.setText("MUSELY  /  GAMEPAD");
-        setTextSize(title, 20);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(TEXT);
-        title.setLetterSpacing(0.08f);
-        layout.addView(title);
+        LinearLayout intro = new LinearLayout(this);
+        intro.setOrientation(LinearLayout.VERTICAL);
+        intro.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        intro.setPadding(dp(8), 0, dp(28), 0);
+        TextView title = text("MUSELY", 24, TEXT, true);
+        title.setLetterSpacing(0.14f);
+        intro.addView(title);
+        TextView subtitle = text("A second screen for your Steam session", 12, MUTED, false);
+        subtitle.setPadding(0, dp(4), 0, dp(24));
+        intro.addView(subtitle);
+        intro.addView(step("1", "Start the Musely bridge on your Steam PC"));
+        intro.addView(step("2", "Tap FIND BRIDGE, or type its IP address"));
+        intro.addView(step("3", "Enter the 6-digit code shown on the PC"));
+        root.addView(intro, new LinearLayout.LayoutParams(0, -2, 1.0f));
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("A second screen for your Steam session");
-        setTextSize(subtitle, 13);
-        subtitle.setTextColor(MUTED);
-        subtitle.setPadding(0, 5, 0, 22);
-        layout.addView(subtitle);
+        ScrollView formScroll = new ScrollView(this);
+        formScroll.setFillViewport(true);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(18), dp(20), dp(18));
+        form.setBackground(roundRect(CARD, dp(14)));
+        formScroll.addView(form);
 
-        TextView pairingTitle = sectionLabel("PAIR YOUR PHONE");
-        layout.addView(pairingTitle);
+        form.addView(sectionLabel("PAIR YOUR PHONE"));
 
         host = new EditText(this);
         host.setHint("Bridge IP address");
         host.setSingleLine(true);
+        host.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
         styleInput(host);
-        layout.addView(host);
+        form.addView(host);
 
         pairCode = new EditText(this);
-        pairCode.setHint("Six-digit pairing code");
+        pairCode.setHint("6-digit pairing code");
         pairCode.setSingleLine(true);
         pairCode.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        pairCode.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         styleInput(pairCode);
-        layout.addView(pairCode);
+        form.addView(pairCode);
 
         Button discover = new Button(this);
-        discover.setText("Find bridge on this network");
+        discover.setText("FIND BRIDGE");
         styleSecondaryButton(discover);
         discover.setOnClickListener(view -> discoverBridge());
-        layout.addView(discover);
+        form.addView(discover, formButtonParams());
 
         Button pair = new Button(this);
-        pair.setText("Pair with bridge");
+        pair.setText("PAIR");
         stylePrimaryButton(pair);
         pair.setOnClickListener(view -> pairWithBridge(pairCode.getText().toString().trim()));
-        layout.addView(pair);
+        pairCode.setOnEditorActionListener((view, action, event) -> {
+            pair.performClick();
+            return true;
+        });
+        form.addView(pair, formButtonParams());
 
-        TextView connectionTitle = sectionLabel("CONNECTION");
-        connectionTitle.setPadding(0, 20, 0, 0);
-        layout.addView(connectionTitle);
+        if (!getPreferences(MODE_PRIVATE).getString("bridge_token", "").isEmpty()) {
+            Button connect = new Button(this);
+            connect.setText("CONNECT TO SAVED BRIDGE");
+            styleSecondaryButton(connect);
+            connect.setOnClickListener(view -> toggleConnection(connect));
+            form.addView(connect, formButtonParams());
+        }
 
-        Button connect = new Button(this);
-        connect.setText("Connect");
-        styleSecondaryButton(connect);
-        connect.setOnClickListener(view -> toggleConnection(connect));
-        layout.addView(connect);
+        status = text("Not connected", 11, STEAM_BLUE, false);
+        status.setPadding(0, dp(10), 0, 0);
+        form.addView(status);
 
-        status = new TextView(this);
-        status.setText("Not connected");
-        status.setTextColor(STEAM_BLUE);
-        setTextSize(status, 13);
-        status.setPadding(0, 10, 0, 6);
-        layout.addView(status);
+        root.addView(formScroll, new LinearLayout.LayoutParams(0, -2, 1.0f));
 
-        TextView hint = new TextView(this);
-        hint.setText("Connect the G8, then use its buttons and sticks. Phone gyro data is sent automatically.");
-        hint.setTextColor(MUTED);
-        setTextSize(hint, 12);
-        hint.setPadding(0, 0, 0, 12);
-        layout.addView(hint);
-
-        capture = new MjpegView(this, null);
-        capture.setMinimumHeight(360);
-        layout.addView(capture, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1.0f));
-
-        layout.setFocusableInTouchMode(true);
-        layout.requestFocus();
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
         String savedToken = getPreferences(MODE_PRIVATE).getString("bridge_token", "");
         String savedHost = getPreferences(MODE_PRIVATE).getString("bridge_host", "");
         host.setText(savedHost);
         sender.setToken(savedToken);
-        return layout;
+        return root;
+    }
+
+    private LinearLayout.LayoutParams formButtonParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(52));
+        params.setMargins(0, dp(8), 0, 0);
+        return params;
+    }
+
+    private View step(String number, String message) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        TextView badge = text(number, 12, Color.rgb(18, 30, 40), true);
+        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setBackground(roundRect(STEAM_BLUE, dp(16)));
+        row.addView(badge, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView body = text(message, 12, TEXT, false);
+        body.setPadding(dp(14), 0, 0, 0);
+        row.addView(body, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        return row;
     }
 
     private void connectSavedBridge() {
@@ -187,40 +222,33 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private View createCompanionLayout() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(23, 29, 37));
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(24, 20, 24, 24);
-        scroll.addView(layout);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(14), dp(8), dp(14), dp(8));
 
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("MUSELY");
-        setTextSize(title, 22);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(TEXT);
-        title.setLetterSpacing(0.12f);
-        topBar.addView(title, new LinearLayout.LayoutParams(0, 116, 1.0f));
-        TextView hostBadge = new TextView(this);
-        hostBadge.setText("CONNECTED");
-        setTextSize(hostBadge, 12);
-        hostBadge.setTextColor(STEAM_BLUE);
-        hostBadge.setGravity(android.view.Gravity.CENTER);
-        hostBadge.setPadding(10, 0, 10, 0);
-        hostBadge.setBackground(roundRect(Color.rgb(27, 55, 78), 5));
-        topBar.addView(hostBadge, new LinearLayout.LayoutParams(-2, 72));
-        layout.addView(topBar);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView brand = text("MUSELY", 16, TEXT, true);
+        brand.setLetterSpacing(0.14f);
+        header.addView(brand);
+        gameLabel = text("No game detected", 12, MUTED, false);
+        gameLabel.setPadding(dp(18), 0, dp(12), 0);
+        gameLabel.setSingleLine(true);
+        gameLabel.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(gameLabel, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        padPill = pill();
+        gyroPill = pill();
+        connPill = pill();
+        header.addView(padPill, pillParams());
+        header.addView(gyroPill, pillParams());
+        header.addView(connPill, pillParams());
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
 
-        companionStatus = new TextView(this);
-        companionStatus.setText("G8 connected  •  gyro active  •  ready for your game");
-        companionStatus.setTextColor(STEAM_BLUE);
-        setTextSize(companionStatus, 13);
-        companionStatus.setPadding(20, 20, 20, 20);
-        companionStatus.setBackground(roundRect(Color.rgb(27, 55, 78), 7));
-        layout.addView(companionStatus);
+        LinearLayout body = new LinearLayout(this);
+        LinearLayout rail = new LinearLayout(this);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setPadding(0, dp(6), dp(10), dp(6));
 
         ViewFlipper pages = new ViewFlipper(this);
         pages.setAnimateFirstView(false);
@@ -229,150 +257,343 @@ public final class MainActivity extends Activity implements SensorEventListener 
         pages.addView(createToolsPage());
         pages.addView(createControllerPage());
 
-        LinearLayout navigation = new LinearLayout(this);
-        navigation.setPadding(0, 24, 0, 20);
-        navigation.addView(pageButton("HOME", 0, pages));
-        navigation.addView(pageButton("NOTES", 1, pages));
-        navigation.addView(pageButton("TOOLS", 2, pages));
-        navigation.addView(pageButton("CONTROLLER", 3, pages));
-        layout.addView(navigation);
-        layout.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-        return scroll;
+        rail.addView(pageButton("🏠  HOME", 0, pages));
+        rail.addView(pageButton("📝  NOTES", 1, pages));
+        rail.addView(pageButton("⏰  TIMER", 2, pages));
+        rail.addView(pageButton("🎮  CONTROLLER", 3, pages));
+        body.addView(rail, new LinearLayout.LayoutParams(dp(170), -1));
+        body.addView(pages, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+
+        companionStatus = text("Ready", 11, STEAM_BLUE, false);
+        companionStatus.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        companionStatus.setSingleLine(true);
+        companionStatus.setEllipsize(TextUtils.TruncateAt.END);
+        companionStatus.setPadding(dp(14), 0, dp(14), 0);
+        companionStatus.setBackground(roundRect(Color.rgb(27, 55, 78), dp(8)));
+        root.addView(companionStatus, new LinearLayout.LayoutParams(-1, dp(36)));
+
+        updatePageSelection(0);
+        refreshPills();
+        statusHandler.removeCallbacks(statusPoll);
+        statusHandler.post(statusPoll);
+        return root;
+    }
+
+    private final Runnable statusPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!connected) {
+                return;
+            }
+            refreshPills();
+            refreshGame();
+            statusHandler.postDelayed(this, 6000);
+        }
+    };
+
+    private boolean gamepadConnected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && (device.getSources() & InputDevice.SOURCE_GAMEPAD)
+                    == InputDevice.SOURCE_GAMEPAD) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refreshPills() {
+        if (connPill == null) {
+            return;
+        }
+        boolean pad = gamepadConnected();
+        boolean gyro = gyroscope != null;
+        setPill(connPill, bridgeReachable ? "● BRIDGE" : "● OFFLINE", bridgeReachable);
+        setPill(padPill, pad ? "● G8" : "○ NO G8", pad);
+        setPill(gyroPill, gyro ? "● GYRO" : "○ NO GYRO", gyro);
+        if (controllerState != null) {
+            controllerState.setText(
+                    (pad ? "● Galileo G8 connected" : "○ No controller detected")
+                            + "\n" + (gyro ? "● Gyro active (phone sensor)" : "○ No gyro sensor")
+                            + "\n" + (bridgeReachable ? "● Bridge " : "○ Bridge unreachable ")
+                            + bridgeHost());
+        }
+    }
+
+    private void setPill(TextView pill, String label, boolean good) {
+        pill.setText(label);
+        pill.setTextColor(good ? GOOD : BAD);
+    }
+
+    private TextView pill() {
+        TextView pill = text("", 10, MUTED, true);
+        pill.setGravity(android.view.Gravity.CENTER);
+        pill.setPadding(dp(10), 0, dp(10), 0);
+        pill.setBackground(roundRect(CARD, dp(14)));
+        return pill;
+    }
+
+    private LinearLayout.LayoutParams pillParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(28));
+        params.setMargins(dp(6), 0, 0, 0);
+        return params;
+    }
+
+    private void refreshGame() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            String name = null;
+            boolean reachable = false;
+            try {
+                JSONObject session = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/session", "GET", null, 2500),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                reachable = true;
+                name = session.optString("name", "");
+            } catch (Exception error) {
+                // Offline or unpaired; the pill reports it.
+            }
+            final String game = name;
+            final boolean ok = reachable;
+            runOnUiThread(() -> {
+                bridgeReachable = ok;
+                if (game != null) {
+                    setCurrentGame(game);
+                }
+                refreshPills();
+            });
+        }).start();
+    }
+
+    private void setCurrentGame(String game) {
+        if (game.equals(currentGame)) {
+            return;
+        }
+        currentGame = game;
+        if (gameLabel != null) {
+            gameLabel.setText(game.isEmpty() ? "No game detected" : "Playing  " + game);
+            gameLabel.setTextColor(game.isEmpty() ? MUTED : TEXT);
+        }
+        loadNotes();
+    }
+
+    private String notesKey() {
+        return currentGame.isEmpty() ? "steam_notes" : "notes:" + currentGame;
+    }
+
+    private void loadNotes() {
+        if (notesField != null) {
+            notesField.setText(getPreferences(MODE_PRIVATE).getString(notesKey(), ""));
+        }
     }
 
     private View createHomePage() {
         LinearLayout page = pageLayout();
-        page.addView(sectionLabel("QUICK ACCESS"));
-        LinearLayout rowOne = gridRow();
-        addGridButton(rowOne, actionButton("STEAM MENU\nSHIFT + TAB", "steam_menu"));
-        addGridButton(rowOne, actionButton("SCREENSHOT\nF12", "screenshot"));
+        LinearLayout rowOne = tileRow();
+        addTile(rowOne, tile("🎮", "STEAM MENU", "Open the Steam overlay", STEAM_BLUE,
+                () -> {
+                    sender.sendAction("steam_menu");
+                    companionStatus.setText("Steam Menu sent to the host");
+                }));
+        addTile(rowOne, tile("📸", "SCREENSHOT", "Capture, then save or delete",
+                Color.rgb(255, 179, 71), this::showScreenshotPanel));
         page.addView(rowOne, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-        LinearLayout rowTwo = gridRow();
-        addGridButton(rowTwo, toolButton("CAPTURE\nINSTANT REPLAY", "Capture controls are ready."));
-        addGridButton(rowTwo, toolButton("GUIDES\nMAPS & WIKIS", "Open a guide or map beside your game."));
+        LinearLayout rowTwo = tileRow();
+        addTile(rowTwo, tile("⏪", "INSTANT REPLAY", "Rewind the last 30 seconds",
+                Color.rgb(224, 108, 117), () -> showCapturePanel("Instant Replay", true)));
+        addTile(rowTwo, tile("📖", "GUIDES & WIKIS", "Walkthroughs for this game",
+                GOOD, this::loadCurrentGameGuides));
         page.addView(rowTwo, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         return page;
     }
 
     private View createNotesPage() {
         LinearLayout page = pageLayout();
-        page.addView(sectionLabel("GAME NOTES"));
-        TextView hint = new TextView(this);
-        hint.setText("Saved locally for this game session");
-        hint.setTextColor(MUTED);
-        setTextSize(hint, 13);
-        page.addView(hint);
-        EditText notes = new EditText(this);
-        notes.setHint("Quest step, puzzle code, build idea...");
-        notes.setGravity(android.view.Gravity.TOP);
-        notes.setText(getPreferences(MODE_PRIVATE).getString("steam_notes", ""));
-        notes.setTextColor(TEXT);
-        notes.setHintTextColor(Color.rgb(117, 130, 143));
-        setTextSize(notes, 16);
-        notes.setPadding(16, 16, 16, 16);
-        notes.setBackground(roundRect(Color.rgb(29, 37, 47), 7));
-        page.addView(notes, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-        Button save = new Button(this);
-        save.setText("SAVE NOTE");
-        styleSecondaryButton(save);
-        save.setOnClickListener(view -> {
-            getPreferences(MODE_PRIVATE).edit()
-                    .putString("steam_notes", notes.getText().toString()).apply();
-            companionStatus.setText("Game note saved on this phone");
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView hint = text("Autosaved on this phone, one note per game", 11, MUTED, false);
+        head.addView(hint, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button clear = new Button(this);
+        clear.setText("CLEAR");
+        styleSecondaryButton(clear);
+        clear.setOnClickListener(view -> {
+            notesField.setText("");
+            companionStatus.setText("Note cleared");
         });
-        page.addView(save);
+        head.addView(clear, new LinearLayout.LayoutParams(dp(110), dp(40)));
+        page.addView(head, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        notesField = new EditText(this);
+        notesField.setHint("Quest step, puzzle code, build idea...");
+        notesField.setGravity(android.view.Gravity.TOP);
+        notesField.setTextColor(TEXT);
+        notesField.setHintTextColor(Color.rgb(117, 130, 143));
+        setTextSize(notesField, 14);
+        notesField.setPadding(dp(14), dp(12), dp(14), dp(12));
+        notesField.setBackground(roundRect(CARD, dp(12)));
+        notesField.setText(getPreferences(MODE_PRIVATE).getString(notesKey(), ""));
+        notesField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                getPreferences(MODE_PRIVATE).edit()
+                        .putString(notesKey(), s.toString()).apply();
+            }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
+        params.setMargins(0, dp(6), 0, 0);
+        page.addView(notesField, params);
         return page;
     }
 
     private View createToolsPage() {
         LinearLayout page = pageLayout();
-        page.addView(sectionLabel("TOOLS"));
-        addFlexiblePageButton(page, toolButton("MAPS & GUIDES", "Open a guide or map beside your game."));
-        addFlexiblePageButton(page, toolButton("CAPTURE WINDOW", "Capture controls are ready."));
         page.addView(sectionLabel("SESSION TIMER"));
-        timerText = new TextView(this);
-        timerText.setText("00:00:00");
-        timerText.setTextColor(TEXT);
-        setTextSize(timerText, 30);
+        timerText = text("00:00:00", 36, TEXT, true);
         timerText.setTypeface(Typeface.MONOSPACE);
         timerText.setGravity(android.view.Gravity.CENTER);
-        timerText.setBackground(roundRect(Color.rgb(29, 37, 47), 7));
+        timerText.setBackground(roundRect(CARD, dp(12)));
         page.addView(timerText, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        LinearLayout buttons = new LinearLayout(this);
         Button timer = new Button(this);
-        timer.setText("START TIMER");
-        styleSecondaryButton(timer);
+        timer.setText(timerRunning ? "STOP" : "START");
+        stylePrimaryButton(timer);
         timer.setOnClickListener(view -> toggleTimer(timer));
-        page.addView(timer);
+        LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(0, dp(52), 1.0f);
+        startParams.setMargins(0, dp(8), dp(8), 0);
+        buttons.addView(timer, startParams);
+        Button reset = new Button(this);
+        reset.setText("RESET");
+        styleSecondaryButton(reset);
+        reset.setOnClickListener(view -> {
+            timerStartedAt = System.currentTimeMillis();
+            timerText.setText("00:00:00");
+        });
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(0, dp(52), 1.0f);
+        resetParams.setMargins(0, dp(8), 0, 0);
+        buttons.addView(reset, resetParams);
+        page.addView(buttons);
         return page;
     }
 
     private View createControllerPage() {
         LinearLayout page = pageLayout();
         page.addView(sectionLabel("GALILEO G8"));
-        TextView state = new TextView(this);
-        state.setText("CONNECTED\nGyro active\nInput forwarding ready");
-        state.setTextColor(TEXT);
-        setTextSize(state, 20);
-        state.setPadding(20, 20, 20, 20);
-        state.setBackground(roundRect(Color.rgb(29, 37, 47), 7));
-        page.addView(state, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-        addFlexiblePageButton(page, toolButton(
-                "GYRO STATUS", "Phone gyro forwarding is active.", this::showGyroStatus));
-        addFlexiblePageButton(page, toolButton(
-                "BUTTON MAPPING", "Showing controls forwarded to Steam.", this::showButtonMapping));
+        controllerState = text("", 15, TEXT, false);
+        controllerState.setLineSpacing(0, 1.3f);
+        controllerState.setPadding(dp(18), dp(14), dp(18), dp(14));
+        controllerState.setBackground(roundRect(CARD, dp(12)));
+        page.addView(controllerState, new LinearLayout.LayoutParams(-1, 0, 0.8f));
+        LinearLayout row = tileRow();
+        addTile(row, tile("📱", "GYRO", "Sensor status", STEAM_BLUE, this::showGyroStatus));
+        addTile(row, tile("🔘", "BUTTON MAP", "What is forwarded",
+                Color.rgb(255, 179, 71), this::showButtonMapping));
         Button disconnect = new Button(this);
         disconnect.setText("DISCONNECT");
         styleSecondaryButton(disconnect);
         disconnect.setOnClickListener(view -> toggleConnection(disconnect));
-        page.addView(disconnect);
+        page.addView(row, new LinearLayout.LayoutParams(-1, 0, 1.4f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
+        params.setMargins(0, dp(6), 0, 0);
+        page.addView(disconnect, params);
+        refreshPills();
         return page;
     }
 
     private LinearLayout pageLayout() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(0, 14, 0, 14);
+        page.setPadding(0, dp(6), 0, dp(6));
         page.setLayoutParams(new ViewFlipper.LayoutParams(-1, -1));
         return page;
     }
 
-    private void addFlexiblePageButton(LinearLayout page, Button button) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
-        params.setMargins(0, 0, 0, 14);
-        button.setLayoutParams(params);
-        page.addView(button);
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private LinearLayout gridRow() {
+    private TextView text(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(color);
+        setTextSize(view, size);
+        view.setTypeface(Typeface.create(
+                bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        return view;
+    }
+
+    private StateListDrawable pressable(int normal, int pressed, int radius) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed}, roundRect(pressed, radius));
+        states.addState(new int[] {}, roundRect(normal, radius));
+        return states;
+    }
+
+    private LinearLayout tileRow() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, 0, 0, 14);
         return row;
     }
 
-    private void addGridButton(LinearLayout row, Button button) {
+    private void addTile(LinearLayout row, View tile) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
-        params.setMargins(0, 0, 14, 0);
-        button.setLayoutParams(params);
-        row.addView(button);
+        params.setMargins(dp(5), dp(5), dp(5), dp(5));
+        row.addView(tile, params);
+    }
+
+    private View tile(String icon, String title, String subtitle, int accent, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(android.view.Gravity.CENTER);
+        tile.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tile.setBackground(pressable(CARD, CARD_PRESSED, dp(14)));
+        tile.setClickable(true);
+        tile.setOnClickListener(view -> {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            action.run();
+        });
+        TextView badge = text(icon, 20, TEXT, false);
+        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setBackground(roundRect(Color.argb(60, Color.red(accent),
+                Color.green(accent), Color.blue(accent)), dp(14)));
+        tile.addView(badge, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        TextView heading = text(title, 13, TEXT, true);
+        heading.setGravity(android.view.Gravity.CENTER);
+        heading.setPadding(0, dp(8), 0, 0);
+        tile.addView(heading);
+        TextView caption = text(subtitle, 10, MUTED, false);
+        caption.setGravity(android.view.Gravity.CENTER);
+        tile.addView(caption);
+        return tile;
     }
 
     private Button pageButton(String label, int page, ViewFlipper pages) {
         Button button = new Button(this);
         button.setText(label);
-        setTextSize(button, 12);
+        setTextSize(button, 11);
         button.setAllCaps(false);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setPadding(12, 0, 12, 0);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+        button.setPadding(dp(12), 0, dp(8), 0);
         pageTabs[page] = button;
         button.setOnClickListener(view -> {
             pages.setDisplayedChild(page);
             updatePageSelection(page);
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 92, 1.0f);
-        params.setMargins(0, 0, 8, 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
+        params.setMargins(0, dp(3), 0, dp(3));
         button.setLayoutParams(params);
-        updatePageSelection(0);
         return button;
     }
 
@@ -384,59 +605,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             boolean selected = index == selectedPage;
             tab.setTextColor(selected ? Color.WHITE : MUTED);
-            tab.setBackground(roundRect(
-                    selected ? Color.rgb(45, 93, 128) : Color.rgb(29, 37, 47), 5));
+            tab.setBackground(pressable(selected ? ACTIVE_TAB : CARD,
+                    selected ? ACTIVE_TAB : CARD_PRESSED, dp(10)));
         }
-    }
-
-    private Button actionButton(String label, String action) {
-        Button button = new Button(this);
-        button.setText(label);
-        styleSecondaryButton(button);
-        button.setBackground(roundRect(Color.rgb(42, 55, 69), 7));
-        setTextSize(button, 11);
-        button.setTextColor(Color.WHITE);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setPadding(14, 0, 14, 0);
-        button.setOnClickListener(view -> {
-            if ("screenshot".equals(action)) {
-                showScreenshotPanel();
-            } else {
-                sender.sendAction(action);
-                companionStatus.setText(label + " sent to Steam");
-            }
-        });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 112);
-        params.setMargins(0, 0, 0, 14);
-        button.setLayoutParams(params);
-        return button;
-    }
-
-    private Button toolButton(String label, String message) {
-        Runnable action;
-        if (label.startsWith("GUIDES") || label.startsWith("MAPS")) {
-            action = this::loadCurrentGameGuides;
-        } else if (label.startsWith("CAPTURE")) {
-            action = () -> showCapturePanel("Instant Replay", true);
-        } else {
-            action = () -> companionStatus.setText(message);
-        }
-        return toolButton(label, message, action);
-    }
-
-    private Button toolButton(String label, String message, Runnable action) {
-        Button button = new Button(this);
-        button.setText(label);
-        styleSecondaryButton(button);
-        button.setBackground(roundRect(Color.rgb(31, 40, 50), 7));
-        setTextSize(button, 11);
-        button.setTextColor(Color.WHITE);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setOnClickListener(view -> action.run());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 94);
-        params.setMargins(0, 0, 0, 14);
-        button.setLayoutParams(params);
-        return button;
     }
 
     private void showGyroStatus() {
@@ -903,31 +1074,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    private Button navButton(String label, String message) {
-        Button button = new Button(this);
-        button.setText(label);
-        setTextSize(button, 10);
-        button.setTextColor(label.equals("PLAY") ? TEXT : MUTED);
-        button.setAllCaps(false);
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setBackground(roundRect(
-                label.equals("PLAY") ? Color.rgb(45, 93, 128) : Color.rgb(29, 37, 47), 4));
-        button.setOnClickListener(view -> companionStatus.setText(message));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 42, 1.0f);
-        params.setMargins(0, 0, 6, 0);
-        button.setLayoutParams(params);
-        return button;
-    }
-
     private void toggleTimer(Button button) {
         if (timerRunning) {
             timerRunning = false;
-            button.setText("Start timer");
+            button.setText("START");
             return;
         }
         timerRunning = true;
         timerStartedAt = System.currentTimeMillis();
-        button.setText("Stop timer");
+        button.setText("STOP");
         timerHandler.post(timerTick);
     }
 
@@ -984,32 +1139,29 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private TextView sectionLabel(String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextColor(STEAM_BLUE);
-        setTextSize(label, 9);
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView label = text(text, 9, STEAM_BLUE, true);
         label.setLetterSpacing(0.1f);
-        label.setPadding(0, 0, 0, 7);
+        label.setPadding(0, 0, 0, dp(6));
         return label;
     }
 
     private void styleInput(EditText input) {
         input.setTextColor(TEXT);
         input.setHintTextColor(Color.rgb(117, 130, 143));
-        setTextSize(input, 15);
-        input.setPadding(14, 0, 14, 0);
-        input.setBackground(roundRect(SURFACE, 4));
-        input.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 50));
+        setTextSize(input, 14);
+        input.setPadding(dp(14), 0, dp(14), 0);
+        input.setBackground(roundRect(BG, dp(10)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(52));
+        params.setMargins(0, dp(4), 0, dp(4));
+        input.setLayoutParams(params);
     }
 
     private void stylePrimaryButton(Button button) {
         button.setTextColor(Color.rgb(18, 30, 40));
-        setTextSize(button, 14);
+        setTextSize(button, 12);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setBackground(roundRect(STEAM_BLUE, 4));
+        button.setBackground(pressable(STEAM_BLUE, Color.rgb(140, 212, 250), dp(10)));
     }
 
     private void styleSecondaryButton(Button button) {
@@ -1017,10 +1169,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         setTextSize(button, 11);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setBackground(roundRect(Color.rgb(56, 69, 82), 4));
+        button.setBackground(pressable(Color.rgb(56, 69, 82), Color.rgb(78, 94, 110), dp(10)));
         button.setGravity(android.view.Gravity.CENTER);
         button.setAlpha(1.0f);
-        button.setPadding(14, 0, 14, 0);
+        button.setPadding(dp(12), 0, dp(12), 0);
     }
 
     private GradientDrawable roundRect(int color, int radius) {
@@ -1073,11 +1225,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void toggleConnection(Button button) {
         if (connected) {
             connected = false;
+            bridgeReachable = false;
+            currentGame = "";
+            statusHandler.removeCallbacks(statusPoll);
             sender.close();
             sensors.unregisterListener(this);
-            if (capture != null) {
-                capture.stop();
-            }
             setContentView(createLayout());
             return;
         }
@@ -1096,7 +1248,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             sender.send(UdpSender.json(
                     "type", "hello",
                     "device", "android",
-                    "app_version", "0.1.7"));
+                    "app_version", appVersion()));
             if (gyroscope != null) {
                 sensors.registerListener(this, gyroscope, SensorManager.SENSOR_DELAY_GAME);
             }
@@ -1106,6 +1258,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
             setContentView(createCompanionLayout());
         } catch (Exception error) {
             status.setText("Unable to connect: " + error.getMessage());
+        }
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception error) {
+            return "unknown";
         }
     }
 
