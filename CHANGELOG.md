@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Navigation regrouped into Home, Library, Social, Tools and Device, with a sub-tab strip.
+- Home has a Game Overview card: session time, total playtime, last played and news.
+- New Messages tab under Social (unread and online friends; chat is still experimental and off by default).
+- New Power tab: Wake PC (Wake-on-LAN), Sleep and Reboot, with confirmations.
+
 ## 0.2.3
 
 - Home page now has Achievements and Gallery tiles; "Instant Replay" is now "Clips".

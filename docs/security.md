@@ -76,6 +76,8 @@ Ports: TCP **38129** (HTTP API), UDP **38127** (input), UDP **38130**
 | `POST /api/screenshot` | Takes a screenshot of the host screen. |
 | `POST /api/launch` | Launches or switches to an installed Steam game by numeric app id, through Steam. |
 | `POST /api/chat` | Opens a friend's chat window in Steam on the host. |
+| `GET /api/overview` | Session time, playtime and recent news for a game. Playtime is read from local Steam files; news is fetched over https from Valve's public Steam news API. The app id must be digits only. |
+| `GET /api/power`, `POST /api/power` | Reports the PC's MAC address (so the phone can send Wake-on-LAN) and accepts `sleep` or `reboot`. Only those two fixed actions are accepted, and the request is refused unless pairing is required. |
 | `GET /api/update/check` | Asks GitHub whether a newer release exists. |
 | `POST /api/update/apply` | Downloads and installs a newer bridge (Linux only, see below). |
 | UDP 38127 input | Controller, mouse and keyboard packets. Every packet carries the token. |

@@ -133,7 +133,24 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private long timerStartedAt;
     private boolean timerRunning;
     private java.io.File latestSavedCapture;
-    private final Button[] pageTabs = new Button[9];
+    private static final int PAGE_OPTIONS = 9;
+    private static final int PAGE_MESSAGES = 10;
+    private static final int PAGE_POWER = 11;
+    // Rail sections, each listing the flipper pages shown as tabs above the content.
+    private static final int[][] SECTIONS = {{0}, {1, 8, 7}, {2, 10}, {3, 4}, {5, 6, 11}};
+    private static final String[] PAGE_NAMES = {"Home", "Games", "Friends", "Notes", "Timer",
+            "Controller", "Performance", "Gallery", "Options", "Achievements", "Messages", "Power"};
+    private final Button[] sectionTabs = new Button[SECTIONS.length];
+    private final int[] sectionLast = new int[SECTIONS.length];
+    private int currentPage;
+    private LinearLayout subTabs;
+    private LinearLayout messagesList;
+    private TextView powerStatus;
+    private TextView overviewStats;
+    private TextView overviewTitle;
+    private TextView overviewNews;
+    private String overviewNewsUrl = "";
+    private long overviewFetchedAt;
     private LinearLayout gamesList;
     private EditText gamesSearch;
     private final java.util.List<JSONObject> installedGames = new java.util.ArrayList<>();
@@ -411,12 +428,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         optionsButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         optionsButton.setPadding(dp(8), dp(8), dp(8), dp(8));
         optionsButton.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
-        optionsButton.setOnClickListener(view -> {
-            perfPageVisible = false;
-            achPageVisible = false;
-            pagesFlipper.setDisplayedChild(9);
-            updatePageSelection(9);
-        });
+        optionsButton.setOnClickListener(view -> selectPage(PAGE_OPTIONS));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(dp(44), dp(34));
         optionsParams.setMargins(dp(8), 0, 0, 0);
         header.addView(optionsButton, optionsParams);
@@ -443,19 +455,23 @@ public final class MainActivity extends Activity implements SensorEventListener 
         pages.addView(createGalleryPage());
         pages.addView(createAchievementsPage());
         pages.addView(createOptionsPage());
+        pages.addView(createMessagesPage());
+        pages.addView(createPowerPage());
         pagesFlipper = pages;
 
-        rail.addView(pageButton("house", "HOME", 0, pages));
-        rail.addView(pageButton("gamepad-2", "GAMES", 1, pages));
-        rail.addView(pageButton("users", "FRIENDS", 2, pages));
-        rail.addView(pageButton("notebook-pen", "NOTES", 3, pages));
-        rail.addView(pageButton("timer", "TIMER", 4, pages));
-        rail.addView(pageButton("gamepad-2", "CONTROLLER", 5, pages));
-        rail.addView(pageButton("activity", "PERFORMANCE", 6, pages));
-        rail.addView(pageButton("images", "GALLERY", 7, pages));
-        rail.addView(pageButton("trophy", "ACHIEVEMENTS", 8, pages));
+        rail.addView(sectionButton("house", "HOME", 0));
+        rail.addView(sectionButton("gamepad-2", "LIBRARY", 1));
+        rail.addView(sectionButton("users", "SOCIAL", 2));
+        rail.addView(sectionButton("notebook-pen", "TOOLS", 3));
+        rail.addView(sectionButton("activity", "DEVICE", 4));
+        subTabs = new LinearLayout(this);
+        subTabs.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(subTabs, new LinearLayout.LayoutParams(-1, dp(30)));
+        content.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         body.addView(rail, new LinearLayout.LayoutParams(dp(170), -1));
-        body.addView(pages, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        body.addView(content, new LinearLayout.LayoutParams(0, -1, 1.0f));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
         companionStatus = text("Ready", 11, STEAM_BLUE, false);
@@ -473,7 +489,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         footer.addView(connPill, pillParams());
         root.addView(footer, new LinearLayout.LayoutParams(-1, dp(38)));
 
-        updatePageSelection(0);
+        selectPage(0);
         loadProfile();
         refreshPills();
         statusHandler.removeCallbacks(statusPoll);
@@ -618,9 +634,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
             final boolean ok = reachable;
             runOnUiThread(() -> {
                 bridgeReachable = ok;
+                if (ok && prefs().getString("pc_mac", "").isEmpty()) {
+                    loadPowerInfo();
+                }
                 if (game != null) {
+                    boolean changed = !gameAppId.equals(currentAppId);
                     currentAppId = gameAppId;
                     setCurrentGame(game);
+                    if (currentPage == 0 && !gameAppId.isEmpty() && (changed
+                            || System.currentTimeMillis() - overviewFetchedAt > 30000)) {
+                        loadOverview();
+                    }
                 }
                 refreshPills();
             });
@@ -1209,17 +1233,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createHomePage() {
         LinearLayout page = pageLayout();
+        page.addView(createOverviewCard(), new LinearLayout.LayoutParams(-1, dp(72)));
         LinearLayout rowOne = tileRow();
         addTile(rowOne, tile("trophy", "ACHIEVEMENTS", "Track progress for this game",
-                STEAM_BLUE, () -> {
-                    pagesFlipper.setDisplayedChild(8);
-                    updatePageSelection(8);
-                }));
+                STEAM_BLUE, () -> selectPage(8)));
         addTile(rowOne, tile("images", "GALLERY", "Screenshots and clips",
-                Color.rgb(255, 179, 71), () -> {
-                    pagesFlipper.setDisplayedChild(7);
-                    updatePageSelection(7);
-                }));
+                Color.rgb(255, 179, 71), () -> selectPage(7)));
         page.addView(rowOne, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         LinearLayout rowTwo = tileRow();
         addTile(rowTwo, tile("rewind", "CLIPS", "Save the last 30 seconds",
@@ -1228,6 +1247,78 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 GOOD, this::loadCurrentGameGuides));
         page.addView(rowTwo, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         return page;
+    }
+
+    private View createOverviewCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(4), dp(16), dp(4));
+        card.setBackground(roundRect(CARD, dp(8)));
+        overviewTitle = text("GAME OVERVIEW", 9, STEAM_BLUE, true);
+        overviewTitle.setSingleLine(true);
+        card.addView(overviewTitle);
+        overviewStats = text("Launch a game to see playtime and news", 13, TEXT, false);
+        overviewStats.setPadding(0, dp(2), 0, 0);
+        card.addView(overviewStats);
+        overviewNews = text("", 11, MUTED, false);
+        overviewNews.setSingleLine(true);
+        overviewNews.setEllipsize(TextUtils.TruncateAt.END);
+        overviewNews.setOnClickListener(view -> {
+            if (!overviewNewsUrl.isEmpty()) {
+                showGuidePanel(overviewNewsUrl, "News");
+            }
+        });
+        card.addView(overviewNews);
+        LinearLayout.LayoutParams margin = new LinearLayout.LayoutParams(-1, -1);
+        margin.setMargins(dp(5), dp(5), dp(5), dp(5));
+        card.setLayoutParams(margin);
+        return card;
+    }
+
+    private String formatMinutes(long minutes) {
+        return minutes >= 60 ? String.format(java.util.Locale.US, "%.1f h", minutes / 60.0)
+                : minutes + " min";
+    }
+
+    private void loadOverview() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty() || currentAppId.isEmpty() || overviewStats == null) {
+            return;
+        }
+        overviewFetchedAt = System.currentTimeMillis();
+        String appId = currentAppId;
+        new Thread(() -> {
+            try {
+                JSONObject reply = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/overview?app_id=" + Uri.encode(appId),
+                        "GET", null, 8000), java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder stats = new StringBuilder();
+                int session = reply.isNull("session_seconds") ? -1 : reply.optInt("session_seconds");
+                if (session >= 0) {
+                    stats.append("Session ").append(formatMinutes(session / 60)).append("   ·   ");
+                }
+                stats.append("Total ").append(formatMinutes(reply.optLong("playtime_minutes")));
+                long last = reply.optLong("last_played");
+                if (last > 0) {
+                    stats.append("   ·   Last played ").append(android.text.format.DateUtils
+                            .getRelativeTimeSpanString(last * 1000L, System.currentTimeMillis(),
+                                    android.text.format.DateUtils.DAY_IN_MILLIS));
+                }
+                org.json.JSONArray news = reply.optJSONArray("news");
+                JSONObject first = news == null ? null : news.optJSONObject(0);
+                String headline = first == null ? "" : "News: " + first.optString("title");
+                String url = first == null ? "" : first.optString("url");
+                runOnUiThread(() -> {
+                    overviewTitle.setText("GAME OVERVIEW  ·  " + currentGame.toUpperCase());
+                    overviewStats.setText(stats);
+                    overviewNews.setText(headline);
+                    overviewNewsUrl = url;
+                });
+            } catch (Exception error) {
+                // Overview is optional; the card keeps its previous text.
+            }
+        }).start();
     }
 
     private View createNotesPage() {
@@ -1620,52 +1711,232 @@ public final class MainActivity extends Activity implements SensorEventListener 
         friendsList.removeAllViews();
         for (int index = 0; index < array.length(); index++) {
             JSONObject friend = array.optJSONObject(index);
-            if (friend == null) {
-                continue;
+            if (friend != null) {
+                addFriendRow(friendsList, friendRow(friend));
             }
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), 0, dp(16), 0);
-            row.setClickable(true);
-            row.setBackground(pressable(CARD, CARD_PRESSED, dp(10)));
-            android.widget.ImageView avatar = new android.widget.ImageView(this);
-            avatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            loadImage(friend.optString("avatar_url"), avatar);
-            row.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            String status = friend.optString("status", "unknown");
-            String game = friend.optString("game");
-            int unread = friend.optInt("unread");
-            LinearLayout labels = new LinearLayout(this);
-            labels.setOrientation(LinearLayout.VERTICAL);
-            labels.setPadding(dp(14), 0, 0, 0);
-            labels.addView(text(friend.optString("name"), 13, TEXT, false));
-            String detail = !game.isEmpty() ? "Playing " + game
-                    : status.equals("unknown") ? "" : capitalize(status);
-            if (!detail.isEmpty()) {
-                labels.addView(text(detail, 10, game.isEmpty() ? MUTED : Color.rgb(144, 186, 60), false));
-            }
-            row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
-            if (unread > 0) {
-                row.addView(text(unread + " new", 10, Color.WHITE, true));
-            }
-            TextView dot = text("●", 14, statusColor(status), false);
-            dot.setPadding(dp(12), 0, 0, 0);
-            row.addView(dot);
-            row.setOnClickListener(view -> {
-                if (chatEnabled) {
-                    showChatDialog(friend);
-                } else {
-                    openChatOnHost(friend.optString("steam_id"), friend.optString("name"));
-                }
-            });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
-            params.setMargins(0, 0, 0, dp(5));
-            friendsList.addView(row, params);
         }
         if (array.length() == 0) {
             friendsList.addView(text("No friends found in the local Steam data", 12, MUTED, false));
         }
         companionStatus.setText(array.length() + " friends");
+        renderMessages(array);
+    }
+
+    private void addFriendRow(LinearLayout list, View row) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
+        params.setMargins(0, 0, 0, dp(5));
+        list.addView(row, params);
+    }
+
+    private View friendRow(JSONObject friend) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), 0, dp(16), 0);
+        row.setClickable(true);
+        row.setBackground(pressable(CARD, CARD_PRESSED, dp(10)));
+        android.widget.ImageView avatar = new android.widget.ImageView(this);
+        avatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        loadImage(friend.optString("avatar_url"), avatar);
+        row.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        String status = friend.optString("status", "unknown");
+        String game = friend.optString("game");
+        int unread = friend.optInt("unread");
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(14), 0, 0, 0);
+        labels.addView(text(friend.optString("name"), 13, TEXT, false));
+        String detail = !game.isEmpty() ? "Playing " + game
+                : status.equals("unknown") ? "" : capitalize(status);
+        if (!detail.isEmpty()) {
+            labels.addView(text(detail, 10, game.isEmpty() ? MUTED : Color.rgb(144, 186, 60), false));
+        }
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        if (unread > 0) {
+            row.addView(text(unread + " new", 10, Color.WHITE, true));
+        }
+        TextView dot = text("●", 14, statusColor(status), false);
+        dot.setPadding(dp(12), 0, 0, 0);
+        row.addView(dot);
+        row.setOnClickListener(view -> {
+            if (chatEnabled) {
+                showChatDialog(friend);
+            } else {
+                openChatOnHost(friend.optString("steam_id"), friend.optString("name"));
+            }
+        });
+        return row;
+    }
+
+    private View createMessagesPage() {
+        LinearLayout page = pageLayout();
+        ScrollView scroll = new ScrollView(this);
+        messagesList = new LinearLayout(this);
+        messagesList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(messagesList, new LinearLayout.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        return page;
+    }
+
+    private void renderMessages(org.json.JSONArray array) {
+        messagesList.removeAllViews();
+        if (!chatEnabled) {
+            messagesList.addView(text("In-app chat is off on the PC, so tapping a friend opens "
+                    + "their chat in Steam on the PC instead. See docs/security.md to turn it on.",
+                    11, MUTED, false));
+        }
+        boolean anyUnread = false;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean headerAdded = false;
+            for (int index = 0; index < array.length(); index++) {
+                JSONObject friend = array.optJSONObject(index);
+                if (friend == null) {
+                    continue;
+                }
+                String status = friend.optString("status");
+                boolean unread = friend.optInt("unread") > 0;
+                boolean online = status.equals("online") || status.equals("play");
+                if (pass == 0 ? !unread : unread || !online) {
+                    continue;
+                }
+                if (!headerAdded) {
+                    TextView header = sectionLabel(pass == 0 ? "UNREAD" : "ONLINE NOW");
+                    header.setPadding(0, dp(6), 0, dp(6));
+                    messagesList.addView(header);
+                    headerAdded = true;
+                }
+                anyUnread |= unread;
+                addFriendRow(messagesList, friendRow(friend));
+            }
+        }
+        if (messagesList.getChildCount() == (chatEnabled ? 0 : 1)) {
+            messagesList.addView(text("No unread messages and nobody online", 12, MUTED, false));
+        }
+    }
+
+    private View createPowerPage() {
+        LinearLayout page = pageLayout();
+        page.addView(sectionLabel("PC POWER"));
+        powerStatus = text("", 11, MUTED, false);
+        powerStatus.setPadding(0, 0, 0, dp(6));
+        page.addView(powerStatus);
+        LinearLayout row = tileRow();
+        addTile(row, tile("power", "WAKE PC", "Wake-on-LAN magic packet", GOOD, this::wakePc));
+        addTile(row, tile("moon", "SLEEP", "Suspend the PC",
+                Color.rgb(255, 179, 71), () -> confirmPower("sleep", "Put the PC to sleep?")));
+        addTile(row, tile("rotate-cw", "REBOOT", "Restart the PC",
+                Color.rgb(224, 108, 117), () -> confirmPower("reboot",
+                        "Reboot the PC? Anything unsaved in your game is lost.")));
+        page.addView(row, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        refreshPowerStatus();
+        return page;
+    }
+
+    private void refreshPowerStatus() {
+        if (powerStatus == null) {
+            return;
+        }
+        String mac = prefs().getString("pc_mac", "");
+        boolean wireless = prefs().getBoolean("pc_wireless", false);
+        powerStatus.setText(mac.isEmpty()
+                ? "Connect to the PC once so the phone can learn its address for waking."
+                : "PC address " + mac + (wireless
+                        ? "  ·  it is on Wi-Fi, and most PCs cannot wake from Wi-Fi"
+                        : "  ·  Wake-on-LAN must be enabled in the PC's BIOS and network settings"));
+    }
+
+    private void loadPowerInfo() {
+        refreshPowerStatus();
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject reply = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/power", "GET", null, 4000),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                prefs().edit().putString("pc_mac", reply.optString("mac"))
+                        .putBoolean("pc_wireless", reply.optBoolean("wireless")).apply();
+                runOnUiThread(this::refreshPowerStatus);
+            } catch (Exception error) {
+                // Offline: keep the address learned earlier.
+            }
+        }).start();
+    }
+
+    private void confirmPower(String action, String question) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(action.equals("sleep") ? "Sleep PC" : "Reboot PC")
+                .setMessage(question)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("YES", (dialog, which) -> sendPowerAction(action))
+                .show();
+    }
+
+    private void sendPowerAction(String action) {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            String result;
+            try {
+                bridgeRequest("http://" + bridge + ":38129/api/power", "POST",
+                        ("{\"action\":\"" + action + "\"}").getBytes(
+                                java.nio.charset.StandardCharsets.UTF_8), 5000);
+                result = action.equals("sleep") ? "PC is going to sleep" : "PC is rebooting";
+            } catch (Exception error) {
+                result = "Could not " + action + " the PC: " + error.getMessage();
+            }
+            String message = result;
+            runOnUiThread(() -> companionStatus.setText(message));
+        }).start();
+    }
+
+    private void wakePc() {
+        String mac = prefs().getString("pc_mac", "");
+        if (!mac.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")) {
+            companionStatus.setText("Connect to the PC once so the phone can learn its address");
+            return;
+        }
+        new Thread(() -> {
+            String result;
+            try {
+                byte[] hardware = new byte[6];
+                String[] parts = mac.split(":");
+                for (int index = 0; index < 6; index++) {
+                    hardware[index] = (byte) Integer.parseInt(parts[index], 16);
+                }
+                byte[] packet = new byte[102];
+                java.util.Arrays.fill(packet, 0, 6, (byte) 0xFF);
+                for (int copy = 0; copy < 16; copy++) {
+                    System.arraycopy(hardware, 0, packet, 6 + copy * 6, 6);
+                }
+                java.util.List<java.net.InetAddress> targets = new java.util.ArrayList<>();
+                targets.add(java.net.InetAddress.getByName("255.255.255.255"));
+                android.net.DhcpInfo dhcp = ((android.net.wifi.WifiManager)
+                        getApplicationContext().getSystemService(WIFI_SERVICE)).getDhcpInfo();
+                if (dhcp != null && dhcp.netmask != 0) {
+                    int broadcast = (dhcp.ipAddress & dhcp.netmask) | ~dhcp.netmask;
+                    targets.add(java.net.InetAddress.getByAddress(new byte[] {
+                            (byte) broadcast, (byte) (broadcast >> 8),
+                            (byte) (broadcast >> 16), (byte) (broadcast >> 24)}));
+                }
+                try (java.net.DatagramSocket socket = new java.net.DatagramSocket()) {
+                    socket.setBroadcast(true);
+                    for (java.net.InetAddress target : targets) {
+                        for (int port : new int[] {9, 7}) {
+                            socket.send(new java.net.DatagramPacket(packet, packet.length, target, port));
+                        }
+                    }
+                }
+                result = "Wake signal sent to " + mac;
+            } catch (Exception error) {
+                result = "Could not send the wake signal: " + error.getMessage();
+            }
+            String message = result;
+            runOnUiThread(() -> companionStatus.setText(message));
+        }).start();
     }
 
     private String capitalize(String value) {
@@ -1888,7 +2159,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private View createControllerPage() {
         LinearLayout page = pageLayout();
-        page.addView(sectionLabel("CONTROLLER"));
         controllerState = text("", 15, TEXT, false);
         controllerState.setLineSpacing(0, 1.3f);
         controllerState.setPadding(dp(18), dp(14), dp(18), dp(14));
@@ -2558,13 +2828,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             action.run();
         });
-        android.widget.ImageView badge = iconView(icon, accent, dp(16));
+        android.widget.ImageView badge = iconView(icon, accent, dp(12));
         badge.setBackground(roundRect(Color.argb(60, Color.red(accent),
                 Color.green(accent), Color.blue(accent)), dp(14)));
-        tile.addView(badge, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        tile.addView(badge, new LinearLayout.LayoutParams(dp(46), dp(46)));
         TextView heading = text(title, 13, TEXT, true);
         heading.setGravity(Gravity.CENTER);
-        heading.setPadding(0, dp(8), 0, 0);
+        heading.setPadding(0, dp(5), 0, 0);
         tile.addView(heading);
         TextView caption = text(subtitle, 10, MUTED, false);
         caption.setGravity(Gravity.CENTER);
@@ -2572,7 +2842,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         return tile;
     }
 
-    private Button pageButton(String iconName, String label, int page, ViewFlipper pages) {
+    private Button sectionButton(String iconName, String label, int section) {
         Button button = new Button(this);
         button.setText(label);
         android.graphics.drawable.Drawable railIcon = icon(iconName, MUTED);
@@ -2584,41 +2854,64 @@ public final class MainActivity extends Activity implements SensorEventListener 
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         button.setPadding(dp(12), 0, dp(8), 0);
-        pageTabs[page] = button;
-        button.setOnClickListener(view -> {
-            pages.setDisplayedChild(page);
-            updatePageSelection(page);
-            perfPageVisible = page == 6;
-            if (perfPageVisible) {
-                startPerfPolling();
-            }
-            achPageVisible = page == 8;
-            if (achPageVisible) {
-                loadAchievements();
-                startAchPolling();
-            }
-            if (page == 7) {
-                refreshGallery();
-            }
-            if (page == 1) {
-                loadGames();
-            } else if (page == 2) {
-                loadFriends();
-            }
-        });
+        sectionTabs[section] = button;
+        sectionLast[section] = SECTIONS[section][0];
+        button.setOnClickListener(view -> selectPage(sectionLast[section]));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
         params.setMargins(0, dp(3), 0, dp(3));
         button.setLayoutParams(params);
         return button;
     }
 
+    private int sectionOf(int page) {
+        for (int section = 0; section < SECTIONS.length; section++) {
+            for (int candidate : SECTIONS[section]) {
+                if (candidate == page) {
+                    return section;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void selectPage(int page) {
+        currentPage = page;
+        pagesFlipper.setDisplayedChild(page);
+        int section = sectionOf(page);
+        if (section >= 0) {
+            sectionLast[section] = page;
+        }
+        updatePageSelection(page);
+        perfPageVisible = page == 6;
+        if (perfPageVisible) {
+            startPerfPolling();
+        }
+        achPageVisible = page == 8;
+        if (achPageVisible) {
+            loadAchievements();
+            startAchPolling();
+        }
+        if (page == 7) {
+            refreshGallery();
+        } else if (page == 1) {
+            loadGames();
+        } else if (page == 2 || page == PAGE_MESSAGES) {
+            loadFriends();
+        } else if (page == 0) {
+            loadOverview();
+        } else if (page == PAGE_POWER) {
+            loadPowerInfo();
+        }
+    }
+
     private void updatePageSelection(int selectedPage) {
-        for (int index = 0; index < pageTabs.length; index++) {
-            Button tab = pageTabs[index];
+        int selectedSection = sectionOf(selectedPage);
+        for (int index = 0; index < sectionTabs.length; index++) {
+            Button tab = sectionTabs[index];
             if (tab == null) {
                 continue;
             }
-            boolean selected = index == selectedPage;
+            boolean selected = index == selectedSection;
             tab.setTextColor(selected ? Color.WHITE : MUTED);
             if (tab.getCompoundDrawablesRelative()[0] != null) {
                 tab.getCompoundDrawablesRelative()[0].setTint(selected ? Color.WHITE : MUTED);
@@ -2637,6 +2930,32 @@ public final class MainActivity extends Activity implements SensorEventListener 
             } else {
                 tab.setBackground(pressable(Color.TRANSPARENT, CARD_PRESSED, dp(6)));
             }
+        }
+        buildSubTabs(selectedSection, selectedPage);
+    }
+
+    private void buildSubTabs(int section, int selectedPage) {
+        subTabs.removeAllViews();
+        if (section < 0 || SECTIONS[section].length < 2) {
+            subTabs.setVisibility(View.GONE);
+            return;
+        }
+        subTabs.setVisibility(View.VISIBLE);
+        for (int page : SECTIONS[section]) {
+            boolean selected = page == selectedPage;
+            Button tab = new Button(this);
+            tab.setText(PAGE_NAMES[page].toUpperCase());
+            tab.setAllCaps(false);
+            setTextSize(tab, 11);
+            tab.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tab.setTextColor(selected ? Color.WHITE : MUTED);
+            tab.setPadding(dp(16), 0, dp(16), 0);
+            tab.setBackground(selected
+                    ? roundRect(ACTIVE_TAB, dp(6)) : pressable(Color.TRANSPARENT, CARD_PRESSED, dp(6)));
+            tab.setOnClickListener(view -> selectPage(page));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(26));
+            params.setMargins(0, dp(2), dp(6), dp(2));
+            subTabs.addView(tab, params);
         }
     }
 

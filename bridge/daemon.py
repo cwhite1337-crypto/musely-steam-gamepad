@@ -28,6 +28,8 @@ from urllib.parse import parse_qs, quote, urlparse
 import auth
 import games
 import achievements
+import overview
+import power
 import replay
 import steam_chat
 import steam_profile
@@ -169,7 +171,7 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 "http_port": self.config.http_port,
                 "pairing_required": self.config.require_pairing,
                 "features": {"chat": self.config.enable_chat, "performance": True,
-                             "update": True},
+                             "update": True, "overview": True, "power": True},
             }
             if self._is_local_request():
                 info["pairing_code"] = self.store.code
@@ -230,6 +232,12 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 self._json(404, {"error": "achievements_not_available"})
             else:
                 self._json(200, result)
+        elif self.path.startswith("/api/overview?"):
+            app_id = parse_qs(urlparse(self.path).query).get("app_id", [""])[0]
+            result = overview.overview(app_id)
+            self._json(200 if result else 400, result or {"error": "invalid_app_id"})
+        elif self.path == "/api/power":
+            self._json(200, power.info())
         elif self.path == "/api/clips":
             self._json(200, {"clips": replay.list_steam_clips()})
         elif self.path.startswith("/api/clips/thumb?"):
@@ -337,6 +345,9 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 request = self._read_json() or {}
                 result = steam_profile.open_chat(str(request.get("steam_id", "")))
                 self._json(200 if result["ok"] else 404, result)
+        elif self.path == "/api/power":
+            if self._require_auth():
+                self._power_action()
         elif self.path == "/api/launch":
             if self._require_auth():
                 self._launch_game()
@@ -419,6 +430,15 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         except steam_chat.ChatUnavailable:
             self._json(503, {"error": "steam_chat_unavailable"})
             return
+        self._json(200 if result["ok"] else 400, result)
+
+    def _power_action(self) -> None:
+        # Sleeping or rebooting the PC is never allowed on an unpaired bridge.
+        if not self.config.require_pairing:
+            self._json(403, {"error": "pairing_required"})
+            return
+        request = self._read_json() or {}
+        result = power.request(str(request.get("action", "")))
         self._json(200 if result["ok"] else 400, result)
 
     def _launch_game(self) -> None:
