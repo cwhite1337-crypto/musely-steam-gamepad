@@ -5,16 +5,28 @@ $Version = (Get-Content (Join-Path $Root "VERSION")).Trim()
 $Output = Join-Path $Root "build"
 
 python -m pip install --upgrade pyinstaller
+python -m pip install -r (Join-Path $Root "bridge/requirements.txt") vgamepad
 python -m PyInstaller `
   --clean `
   --noconfirm `
   --onefile `
-  --name "MuselyBridge-Windows-x86_64-v$Version" `
+  --name "MuselyBridge" `
   --paths (Join-Path $Root "bridge") `
+  --hidden-import windows_input `
+  --collect-all vgamepad `
   (Join-Path $Root "bridge/server.py")
 
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
-Copy-Item `
-  (Join-Path $Root "dist/MuselyBridge-Windows-x86_64-v$Version.exe") `
-  (Join-Path $Output "MuselyBridge-Windows-x86_64-v$Version.exe") `
-  -Force
+Copy-Item (Join-Path $Root "dist/MuselyBridge.exe") `
+  (Join-Path $Output "MuselyBridge-Windows-x86_64-v$Version.exe") -Force
+
+# The installer wraps the exe, sets up startup and firewall rules, and installs
+# the ViGEmBus driver when ViGEmBus_Setup.exe sits next to the .iss file.
+$Iscc = Get-Command iscc -ErrorAction SilentlyContinue
+if ($Iscc) {
+  & $Iscc.Source "/DAppVersion=$Version" `
+    "/DSourceExe=$(Join-Path $Root 'dist/MuselyBridge.exe')" `
+    (Join-Path $Root "packaging/windows/MuselyBridge.iss")
+} else {
+  Write-Warning "Inno Setup (iscc) not found; built only the portable exe."
+}

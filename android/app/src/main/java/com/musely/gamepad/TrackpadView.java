@@ -20,9 +20,16 @@ final class TrackpadView extends View {
         void onDrag(float dx, float dy);
 
         void onTap();
+
+        default void onHoldStart() {
+        }
+
+        default void onHoldEnd() {
+        }
     }
 
     private static final long TAP_MS = 250;
+    private static final long DOUBLE_TAP_MS = 320;
     private static final int TRAIL = 14;
 
     private final Path clip = new Path();
@@ -48,6 +55,16 @@ final class TrackpadView extends View {
     private long downAt;
     private boolean moved;
     private boolean touching;
+    private boolean holding;
+    private boolean holdEnabled;
+    private long lastTapAt;
+    private float lastTapX;
+    private float lastTapY;
+
+    TrackpadView enableTapHold() {
+        holdEnabled = true;
+        return this;
+    }
 
     TrackpadView(Context context, String label, String hint, Listener listener) {
         super(context);
@@ -55,7 +72,7 @@ final class TrackpadView extends View {
         this.hint = hint;
         this.listener = listener;
         density = context.getResources().getDisplayMetrics().density;
-        slop = 10 * density;
+        slop = 6 * density;
     }
 
     @Override
@@ -67,6 +84,13 @@ final class TrackpadView extends View {
                 downAt = event.getEventTime();
                 moved = false;
                 touching = true;
+                if (holdEnabled && downAt - lastTapAt < DOUBLE_TAP_MS
+                        && Math.hypot(touchX - lastTapX, touchY - lastTapY) < 60 * density) {
+                    holding = true;
+                    lastTapAt = 0;
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    listener.onHoldStart();
+                }
                 addTrail(touchX, touchY);
                 getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();
@@ -88,14 +112,24 @@ final class TrackpadView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_UP:
-                if (!moved && event.getEventTime() - downAt < TAP_MS) {
+                if (holding) {
+                    holding = false;
+                    listener.onHoldEnd();
+                } else if (!moved && event.getEventTime() - downAt < TAP_MS) {
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     listener.onTap();
+                    lastTapAt = event.getEventTime();
+                    lastTapX = touchX;
+                    lastTapY = touchY;
                 }
                 touching = false;
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                if (holding) {
+                    holding = false;
+                    listener.onHoldEnd();
+                }
                 touching = false;
                 invalidate();
                 return true;

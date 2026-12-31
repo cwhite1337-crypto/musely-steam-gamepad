@@ -11,11 +11,26 @@ import threading
 import time
 from pathlib import Path
 
-DEFAULT_STEAMAPPS = (
-    Path.home() / ".steam/steam/steamapps",
-    Path.home() / ".local/share/Steam/steamapps",
-    Path("/mnt/steam-library/SteamClient/steamapps"),
-)
+def steam_root_candidates() -> tuple[Path, ...]:
+    """Every place a Steam client may live for the user running the bridge."""
+    home = Path.home()
+    roots = [
+        home / ".steam/steam",
+        home / ".local/share/Steam",
+        home / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    ]
+    for variable in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if base:
+            roots.append(Path(base) / "Steam")
+    override = os.environ.get("MUSELY_STEAM_DIR")
+    if override:
+        roots.insert(0, Path(override))
+    return tuple(roots)
+
+
+DEFAULT_STEAMAPPS = tuple(root / "steamapps" for root in steam_root_candidates())
+ART_PREFERENCE = ("header.jpg", "library_header.jpg", "library_hero.jpg", "library_600x900.jpg")
 STATE_FULLY_INSTALLED = 4
 NON_GAME_PREFIXES = (
     "proton",
@@ -165,6 +180,23 @@ def stop_game(app_id: str, timeout: float = 10.0) -> bool:
 
 def icon_url(app_id: str) -> str:
     return f"https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/capsule_231x87.jpg"
+
+
+def local_art(app_id: str, steamapps_dirs: tuple[Path, ...] | None = None) -> Path | None:
+    """Return Steam's cached header art for an app, if the client has downloaded it."""
+    if not app_id.isdigit():
+        return None
+    for steamapps in steamapps_dirs or DEFAULT_STEAMAPPS:
+        folder = steamapps.parent / "appcache" / "librarycache" / app_id
+        if not folder.is_dir():
+            continue
+        # Steam keeps art either in the folder itself or in hashed subfolders;
+        # loose <sha1>.jpg files are tiny app icons, so they are never used.
+        for name in ART_PREFERENCE:
+            for match in sorted(folder.rglob(name)):
+                if match.is_file():
+                    return match
+    return None
 
 
 def steam_command_for(uri: str) -> list[str]:

@@ -34,13 +34,44 @@ jobs:
       - uses: gradle/gradle-build-action@v3
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Restore the release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.MUSELY_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.MUSELY_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MUSELY_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/musely-release.jks"
+            echo "MUSELY_KEYSTORE=$RUNNER_TEMP/musely-release.jks" >> "$GITHUB_ENV"
+            echo "MUSELY_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "MUSELY_KEY_ALIAS=${KEY_ALIAS:-musely}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key available; the APK will use a debug key and cannot update an installed release."
+          fi
+      - name: Build release APK
         working-directory: android
-        run: gradle assembleDebug
+        run: gradle assembleRelease
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk "MuselyCompanion-Android-v$(cat VERSION).apk"
       - uses: actions/upload-artifact@v4
         with:
           name: musely-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: MuselyCompanion-Android-v*.apk
+
+  steamdeck:
+    name: Steam Deck companion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Steam Deck companion
+        run: |
+          mkdir -p build
+          chmod +x packaging/build-steamdeck-companion.sh
+          packaging/build-steamdeck-companion.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musely-steamdeck-companion
+          path: build/MuselyCompanion-SteamDeck-v*.tar.gz
 
   linux:
     name: Linux bundle
@@ -49,6 +80,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build portable Linux bundle
         run: |
+          mkdir -p build
           chmod +x packaging/build-linux-bundle.sh
           packaging/build-linux-bundle.sh
       - uses: actions/upload-artifact@v4
@@ -98,9 +130,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build Windows executable
+      - name: Fetch the ViGEmBus driver installer
         shell: pwsh
-        run: ./packaging/build-windows.ps1
+        run: |
+          Invoke-WebRequest "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" `
+            -OutFile packaging/windows/ViGEmBus_Setup.exe
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build Windows bridge and installer
+        shell: pwsh
+        run: |
+          $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
+          ./packaging/build-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: musely-windows-bridge
@@ -109,14 +151,24 @@ jobs:
   release:
     name: Publish release assets
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [android, linux, ios-source, decky, windows]
+    needs: [android, steamdeck, linux, ios-source, decky, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+      - name: Write checksums
+        working-directory: release-assets
+        run: |
+          find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          prerelease: true
           generate_release_notes: true
+          body: |
+            **Pre-release for testing.** Musely is 0.x software: expect rough edges, and please read [docs/security.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/security.md) before using it on a network you do not trust.
+
+            Start with the [quickstart](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/quickstart.md). Verify downloads against `SHA256SUMS.txt`.
           files: release-assets/**/*

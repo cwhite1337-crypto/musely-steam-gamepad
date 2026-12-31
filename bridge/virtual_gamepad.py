@@ -7,15 +7,20 @@ uses ``fcntl``/``struct`` directly so no extra Python packages are required.
 
 from __future__ import annotations
 
-import fcntl
 import os
 import struct
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
+try:
+    import fcntl
+except ImportError:  # Windows has no ioctl; windows_input provides the devices.
+    fcntl = None  # type: ignore[assignment]
+
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0x00, 0x01, 0x02, 0x03
-BTN_LEFT, BTN_RIGHT = 0x110, 0x111
+BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
 REL_X, REL_Y, REL_WHEEL = 0x00, 0x01, 0x08
 
 BTN_A, BTN_B, BTN_X, BTN_Y = 0x130, 0x131, 0x133, 0x134
@@ -79,7 +84,7 @@ GAMEPAD_SPEC = DeviceSpec(
     tuple(BUTTONS.values()), ranges=_gamepad_ranges())
 MOUSE_SPEC = DeviceSpec(
     "Musely Trackpad", 0x1209, 0x6D75, 0x0001,
-    (BTN_LEFT, BTN_RIGHT), rels=(REL_X, REL_Y, REL_WHEEL))
+    (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE), rels=(REL_X, REL_Y, REL_WHEEL))
 
 
 class UinputDevice:
@@ -250,7 +255,7 @@ class VirtualMouse:
             self._emit([(EV_REL, REL_WHEEL, steps)])
 
     def click(self, button: str, pressed: bool) -> None:
-        code = {"left": BTN_LEFT, "right": BTN_RIGHT}.get(button)
+        code = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}.get(button)
         if code is not None:
             self._emit([(EV_KEY, code, 1 if pressed else 0)])
 
@@ -258,3 +263,99 @@ class VirtualMouse:
         if self._device is not None:
             self._device.close()
             self._device = None
+
+
+def _build_keymap() -> dict[str, int]:
+    keymap = {"esc": 1, "minus": 12, "equal": 13, "backspace": 14, "tab": 15,
+              "lbracket": 26, "rbracket": 27, "enter": 28, "ctrl": 29,
+              "semicolon": 39, "apostrophe": 40, "grave": 41, "shift": 42,
+              "backslash": 43, "comma": 51, "period": 52, "slash": 53,
+              "alt": 56, "space": 57, "capslock": 58, "f11": 87, "f12": 88,
+              "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106,
+              "end": 107, "down": 108, "pagedown": 109, "insert": 110,
+              "delete": 111, "super": 125}
+    for offset, char in enumerate("1234567890"):
+        keymap[char] = 2 + offset
+    for codes, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")):
+        for offset, char in enumerate(row):
+            keymap[char] = codes + offset
+    for number in range(1, 11):
+        keymap[f"f{number}"] = 58 + number
+    return keymap
+
+
+KEYMAP = _build_keymap()
+MODIFIERS = ("ctrl", "shift", "alt", "super")
+KEYBOARD_SPEC = DeviceSpec(
+    "Musely Keyboard", 0x1209, 0x6D76, 0x0001, tuple(sorted(set(KEYMAP.values()))))
+
+
+class VirtualKeyboard:
+    """On-screen keyboard output: key taps with optional modifiers, or raw presses."""
+
+    def __init__(self, factory: Callable[[], Device] | None = None) -> None:
+        self._factory = factory or (lambda: UinputDevice(KEYBOARD_SPEC))
+        self._device: Device | None = None
+        self._failed = False
+        self._held: set[int] = set()
+
+    def _open(self) -> Device | None:
+        if self._device is None and not self._failed:
+            try:
+                self._device = self._factory()
+            except OSError as error:
+                self._failed = True
+                print(f"Virtual keyboard unavailable: {error}", flush=True)
+        return self._device
+
+    def _emit(self, events: list[tuple[int, int, int]]) -> None:
+        device = self._open()
+        if device is None or not events:
+            return
+        try:
+            for event in events:
+                device.emit(*event)
+                device.emit(EV_SYN, 0, 0)
+        except OSError as error:
+            print(f"Virtual keyboard write failed: {error}", flush=True)
+
+    def tap(self, key: str, modifiers: list[str] | None = None) -> None:
+        code = KEYMAP.get(key)
+        if code is None:
+            return
+        mods = [KEYMAP[name] for name in (modifiers or []) if name in MODIFIERS]
+        events = [(EV_KEY, mod, 1) for mod in mods]
+        events += [(EV_KEY, code, 1), (EV_KEY, code, 0)]
+        events += [(EV_KEY, mod, 0) for mod in reversed(mods)]
+        self._emit(events)
+
+    def set_key(self, key: str, pressed: bool) -> None:
+        code = KEYMAP.get(key)
+        if code is None:
+            return
+        if pressed:
+            self._held.add(code)
+        else:
+            self._held.discard(code)
+        self._emit([(EV_KEY, code, 1 if pressed else 0)])
+
+    def release_all(self) -> None:
+        held, self._held = self._held, set()
+        self._emit([(EV_KEY, code, 0) for code in held])
+
+    def close(self) -> None:
+        if self._device is not None:
+            self.release_all()
+            self._device.close()
+            self._device = None
+
+
+def create_virtual_devices() -> tuple[VirtualGamepad, VirtualMouse, VirtualKeyboard]:
+    """Build the platform's gamepad, mouse and keyboard outputs."""
+    if sys.platform == "win32":
+        import windows_input
+
+        return (VirtualGamepad(windows_input.ViGEmDevice),
+                VirtualMouse(windows_input.SendInputDevice),
+                VirtualKeyboard(windows_input.SendInputDevice))
+    return VirtualGamepad(), VirtualMouse(), VirtualKeyboard()

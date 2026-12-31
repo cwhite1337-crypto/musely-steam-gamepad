@@ -2,6 +2,10 @@ plugins {
     id "com.android.application"
 }
 
+// One source of truth: the VERSION file at the repository root.
+def appVersion = file("../../VERSION").text.trim()
+def versionParts = appVersion.split("-")[0].split("\\.").collect { it.toInteger() }
+
 android {
     namespace "com.musely.gamepad"
     compileSdk 35
@@ -10,7 +14,29 @@ android {
         applicationId "com.musely.gamepad"
         minSdk 27
         targetSdk 35
-        versionCode 2
-        versionName "0.1.8"
+        versionCode versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        versionName appVersion
+    }
+
+    // In-app updates only install over a build signed with the same key, so
+    // releases are signed with a project key supplied through the environment.
+    // Without it (forks, quick local builds) the debug key is used.
+    signingConfigs {
+        release {
+            def keystore = System.getenv("MUSELY_KEYSTORE")
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("MUSELY_KEY_PASSWORD")
+                keyAlias System.getenv("MUSELY_KEY_ALIAS") ?: "musely"
+                keyPassword System.getenv("MUSELY_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig System.getenv("MUSELY_KEYSTORE") ?
+                    signingConfigs.release : signingConfigs.debug
+        }
     }
 }

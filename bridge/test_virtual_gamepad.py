@@ -8,7 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from input_mapping import ControllerState
 from virtual_gamepad import (
     ABS_HAT0X, ABS_HAT0Y, ABS_RZ, ABS_X, BTN_A, BTN_LEFT, BTN_RIGHT, BTN_START,
-    EV_ABS, EV_KEY, EV_REL, EV_SYN, REL_WHEEL, REL_X, REL_Y, VirtualGamepad, VirtualMouse,
+    EV_ABS, EV_KEY, EV_REL, EV_SYN, REL_WHEEL, REL_X, REL_Y, VirtualGamepad, VirtualKeyboard,
+    VirtualMouse,
 )
 
 
@@ -115,6 +116,92 @@ class PointerPacketTests(unittest.TestCase):
         self.assertIn((EV_REL, REL_X, 4), device.events)
         self.assertIn((EV_REL, REL_WHEEL, 1), device.events)
         self.assertIn((EV_KEY, BTN_LEFT, 1), device.events)
+
+
+class VirtualKeyboardTests(unittest.TestCase):
+    def setUp(self):
+        self.device = FakeDevice()
+        self.keyboard = VirtualKeyboard(lambda: self.device)
+
+    def test_tap_wraps_key_in_modifiers(self):
+        self.keyboard.tap("a", ["ctrl", "shift", "bogus"])
+        keys = [(code, value) for kind, code, value in self.device.events if kind == EV_KEY]
+        self.assertEqual(keys, [(29, 1), (42, 1), (30, 1), (30, 0), (42, 0), (29, 0)])
+
+    def test_unknown_key_ignored_and_release_all(self):
+        self.keyboard.tap("nonsense")
+        self.assertEqual(self.device.events, [])
+        self.keyboard.set_key("w", True)
+        self.keyboard.release_all()
+        self.assertIn((EV_KEY, 17, 0), self.device.events)
+
+    def test_key_packets(self):
+        import daemon
+
+        config = daemon.BridgeConfig("127.0.0.1", 0, 0, "t", False, False)
+        protocol = daemon.PacketProtocol(
+            daemon.PairingStore(), config, None, None, self.keyboard)
+        for packet in ({"type": "key", "key": "enter"},
+                       {"type": "key", "key": "space", "value": 1}):
+            protocol.datagram_received(json.dumps(packet).encode(), ("127.0.0.1", 1))
+        self.assertIn((EV_KEY, 28, 1), self.device.events)
+        self.assertIn((EV_KEY, 57, 1), self.device.events)
+
+
+class WindowsAdapterTests(unittest.TestCase):
+    def test_send_input_translates_mouse_and_keyboard(self):
+        import windows_input
+
+        calls = []
+
+        class Sender:
+            def mouse_move(self, dx, dy): calls.append(("move", dx, dy))
+            def mouse_button(self, name, down): calls.append(("button", name, down))
+            def wheel(self, steps): calls.append(("wheel", steps))
+            def key(self, vk, down): calls.append(("key", vk, down))
+
+        mouse = VirtualMouse(lambda: windows_input.SendInputDevice(Sender()))
+        keyboard = VirtualKeyboard(lambda: windows_input.SendInputDevice(Sender()))
+        mouse.move(3, -2)
+        mouse.scroll(2)
+        mouse.click("right", True)
+        keyboard.tap("tab", ["shift"])
+        self.assertEqual(calls, [
+            ("move", 3, 0), ("move", 0, -2), ("wheel", 2), ("button", "right", True),
+            ("key", 0x10, True), ("key", 0x09, True), ("key", 0x09, False),
+            ("key", 0x10, False)])
+
+    def test_vigem_pad_maps_buttons_sticks_and_triggers(self):
+        import windows_input
+
+        class Buttons:
+            def __getattr__(self, name):
+                return name
+
+        class Pad:
+            def __init__(self): self.log = []
+            def press_button(self, button): self.log.append(("press", button))
+            def release_button(self, button): self.log.append(("release", button))
+            def left_trigger(self, value): self.log.append(("lt", value))
+            def right_trigger(self, value): self.log.append(("rt", value))
+            def left_joystick(self, x_value, y_value): self.log.append(("ls", x_value, y_value))
+            def right_joystick(self, x_value, y_value): self.log.append(("rs", x_value, y_value))
+            def update(self): self.log.append(("update",))
+
+        pad = Pad()
+        module = type("vg", (), {"VX360Gamepad": lambda: pad, "XUSB_BUTTON": Buttons()})
+        gamepad = VirtualGamepad(lambda: windows_input.ViGEmDevice(module))
+        gamepad.sync({"a": 1.0, "zr": 1.0}, {"left_y": 1.0})
+        self.assertIn(("press", "XUSB_GAMEPAD_A"), pad.log)
+        self.assertIn(("rt", 255), pad.log)
+        self.assertIn(("ls", 0, -32767), pad.log)
+        self.assertEqual(pad.log[-1], ("update",))
+
+    def test_missing_driver_is_reported_as_oserror(self):
+        import windows_input
+
+        with self.assertRaises(OSError):
+            windows_input.ViGEmDevice(object())
 
 
 if __name__ == "__main__":

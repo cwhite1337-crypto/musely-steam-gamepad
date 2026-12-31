@@ -15,6 +15,8 @@ import steam_chat  # noqa: E402
 
 
 class BridgeTestCase(unittest.TestCase):
+    chat_enabled = False
+
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -26,7 +28,7 @@ class BridgeTestCase(unittest.TestCase):
         self.store = daemon.PairingStore()
         config = daemon.BridgeConfig(
             host="127.0.0.1", udp_port=0, http_port=0, name="test",
-            require_pairing=True, verbose=False,
+            require_pairing=True, verbose=False, enable_chat=self.chat_enabled,
         )
         handler = type(
             "TestHandler", (daemon.BridgeHttpHandler,),
@@ -49,6 +51,7 @@ class BridgeTestCase(unittest.TestCase):
 
 
 class ChatRouteTests(BridgeTestCase):
+    chat_enabled = True
     FRIEND = "76561198000000003"
 
     def setUp(self) -> None:
@@ -89,6 +92,33 @@ class ChatRouteTests(BridgeTestCase):
     def test_message_validation(self) -> None:
         self.assertFalse(steam_chat.send(self.FRIEND, "   ")["ok"])
         self.assertFalse(steam_chat.send(self.FRIEND, "x" * 501)["ok"])
+
+
+class ChatDisabledTests(BridgeTestCase):
+    def test_chat_is_off_by_default_even_for_paired_devices(self) -> None:
+        token = self.store.pair(self.store.code, "phone", "192.168.1.5")
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.request(
+            "GET", "/api/chat/messages?steam_id=1", headers=headers)[0], 403)
+        self.assertEqual(self.request(
+            "POST", "/api/chat/send", {"steam_id": "1", "text": "hi"}, headers)[0], 403)
+        info = json.loads(self.request("GET", "/api/info")[1])
+        self.assertFalse(info["features"]["chat"])
+
+
+class AuthRequiredTests(BridgeTestCase):
+    def test_sensitive_endpoints_reject_unpaired_clients(self) -> None:
+        # Loopback with a matching Host is trusted, so spoof a LAN-style Host.
+        headers = {"Host": "192.168.1.10:38129"}
+        for method, path in [("GET", "/api/performance"), ("GET", "/api/update/check"),
+                             ("POST", "/api/update/apply"), ("POST", "/api/screenshot"),
+                             ("GET", "/api/screenshot/latest"), ("GET", "/api/games")]:
+            self.assertEqual(self.request(method, path, headers=headers)[0], 401, path)
+
+    def test_info_never_leaks_pairing_code_off_host(self) -> None:
+        info = json.loads(self.request(
+            "GET", "/api/info", headers={"Host": "192.168.1.10:38129"})[1])
+        self.assertNotIn("pairing_code", info)
 
 
 class PairingTests(BridgeTestCase):

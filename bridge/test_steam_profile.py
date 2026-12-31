@@ -70,6 +70,13 @@ class SteamProfileTest(unittest.TestCase):
         self.assertEqual(user["name"], "newest")
         self.assertEqual(user["account_id"], "39734273")
 
+    def test_most_recent_flag_beats_timestamp(self) -> None:
+        text = (self.root / "config/loginusers.vdf").read_text().replace(
+            '"timestamp"\t\t"200"', '"timestamp"\t\t"200"\n\t\t"MostRecent"\t\t"0"', 1)
+        flagged = text.replace('"PersonaName"\t\t"older"', '"PersonaName"\t\t"older"\n\t\t"MostRecent"\t\t"1"')
+        (self.root / "config/loginusers.vdf").write_text(flagged)
+        self.assertEqual(steam_profile.active_user()["name"], "older")
+
     def test_profile_and_friends_come_from_local_config(self) -> None:
         self.assertIn("aaa_full.jpg", steam_profile.profile()["avatar_url"])
         self.assertEqual([f["name"] for f in steam_profile.friends()], ["alice", "Zed"])

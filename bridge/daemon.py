@@ -15,6 +15,7 @@ import shutil
 import socket
 import socketserver
 import subprocess
+import sys
 import threading
 import time
 from collections import defaultdict, deque
@@ -28,8 +29,12 @@ import auth
 import games
 import steam_chat
 import steam_profile
+import telemetry
+import update_checker
 from input_mapping import ControllerState, Vector3
-from virtual_gamepad import VirtualGamepad, VirtualMouse
+from virtual_gamepad import (
+    VirtualGamepad, VirtualKeyboard, VirtualMouse, create_virtual_devices,
+)
 
 try:
     from zeroconf import ServiceInfo, Zeroconf
@@ -42,7 +47,7 @@ SERVICE_TYPE = "_musely._tcp.local."
 DISCOVERY_PORT = 38130
 DISCOVERY_REQUEST = b"MUSELY_DISCOVER"
 VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
-APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.8"
+APP_VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.2.0"
 SCREENSHOT_FILE = Path.home() / ".cache/musely/latest-screenshot.png"
 
 
@@ -110,11 +115,14 @@ class BridgeConfig:
     name: str
     require_pairing: bool
     verbose: bool
+    enable_chat: bool = False
 
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 MAX_REQUEST_BYTES = 4096
 screenshot_lock = threading.Lock()
+sampler = telemetry.Sampler()
+update_lock = threading.Lock()
 
 
 class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
@@ -158,6 +166,8 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 "udp_port": self.config.udp_port,
                 "http_port": self.config.http_port,
                 "pairing_required": self.config.require_pairing,
+                "features": {"chat": self.config.enable_chat, "performance": True,
+                             "update": True},
             }
             if self._is_local_request():
                 info["pairing_code"] = self.store.code
@@ -171,8 +181,14 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self._json(200, current_session())
         elif self.path == "/api/profile":
             self._json(200, steam_profile.profile() or {})
+        elif self.path.startswith("/api/performance"):
+            seconds = parse_qs(urlparse(self.path).query).get("seconds", ["60"])[0]
+            self._json(200, {"samples": sampler.snapshot(int(seconds) if seconds.isdigit() else 60)})
+        elif self.path == "/api/update/check":
+            self._update_check()
         elif self.path == "/api/friends":
-            self._json(200, {"friends": self._friends_with_status()})
+            self._json(200, {"friends": self._friends_with_status(),
+                             "chat": self.config.enable_chat})
         elif self.path.startswith("/api/chat/messages?"):
             self._chat_messages()
         elif self.path == "/api/games":
@@ -185,6 +201,24 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 ],
                 "running": running,
             })
+        elif self.path.startswith("/api/games/art?"):
+            if not self._require_auth():
+                return
+            app_id = parse_qs(urlparse(self.path).query).get("app_id", [""])[0]
+            art = games.local_art(app_id)
+            try:
+                body = art.read_bytes() if art else b""
+            except OSError:
+                body = b""
+            if not body:
+                self._json(404, {"error": "art_not_available"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/api/screenshot/latest":
             try:
                 body = SCREENSHOT_FILE.read_bytes()
@@ -214,6 +248,9 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/screenshot":
             if self._require_auth():
                 self._take_screenshot()
+        elif self.path == "/api/update/apply":
+            if self._require_auth():
+                self._update_apply()
         elif self.path == "/api/chat/send":
             if self._require_auth():
                 self._chat_send()
@@ -232,10 +269,12 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
 
     def _friends_with_status(self) -> list[dict[str, Any]]:
         people = steam_profile.friends()
-        try:
-            live = steam_chat.statuses()
-        except steam_chat.ChatUnavailable:
-            live = {}
+        live: dict[str, Any] = {}
+        if self.config.enable_chat:
+            try:
+                live = steam_chat.statuses()
+            except steam_chat.ChatUnavailable:
+                pass
         for person in people:
             person.update(live.get(person["steam_id"],
                                    {"status": "unknown", "game": "", "unread": 0}))
@@ -249,6 +288,8 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
     def _chat_messages(self) -> None:
         if not self._require_auth():
             return
+        if not self._chat_allowed():
+            return
         steam_id = parse_qs(urlparse(self.path).query).get("steam_id", [""])[0]
         if not self._known_friend(steam_id):
             self._json(404, {"error": "unknown_friend"})
@@ -258,7 +299,38 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         except steam_chat.ChatUnavailable:
             self._json(503, {"error": "steam_chat_unavailable"})
 
+    def _chat_allowed(self) -> bool:
+        if self.config.enable_chat:
+            return True
+        self._json(403, {"error": "chat_disabled"})
+        return False
+
+    def _update_check(self) -> None:
+        try:
+            self._json(200, update_checker.check_latest(APP_VERSION))
+        except (OSError, ValueError) as error:
+            self._json(502, {"error": "update_check_failed", "detail": str(error)})
+
+    def _update_apply(self) -> None:
+        if not update_lock.acquire(blocking=False):
+            self._json(409, {"error": "update_in_progress"})
+            return
+        try:
+            info = update_checker.check_latest(APP_VERSION)
+            if not info["update_available"]:
+                self._json(200, {"ok": True, "message": "already up to date"})
+                return
+            update_checker.apply_linux_update(info)
+            self._json(200, {"ok": True, "version": info["latest_version"],
+                             "message": "installing; the bridge restarts in a few seconds"})
+        except (update_checker.UpdateError, OSError, ValueError) as error:
+            self._json(500, {"error": "update_failed", "detail": str(error)})
+        finally:
+            update_lock.release()
+
     def _chat_send(self) -> None:
+        if not self._chat_allowed():
+            return
         request = self._read_json() or {}
         steam_id = str(request.get("steam_id", ""))
         if not self._known_friend(steam_id):
@@ -518,7 +590,18 @@ class ActionRunner:
                 commands.append([steam, "steam://open/overlay"])
         return commands
 
+    WINDOWS_KEYS = {"steam_menu": ("tab", ["shift"]), "screenshot": ("f12", [])}
+
+    def _run_windows(self, action: str) -> None:
+        import windows_input
+
+        key, modifiers = self.WINDOWS_KEYS[action]
+        VirtualKeyboard(windows_input.SendInputDevice).tap(key, modifiers)
+
     def _run(self, action: str) -> None:
+        if sys.platform == "win32":
+            self._run_windows(action)
+            return
         environment = self.environment()
         commands = self._commands(action)
         if not commands:
@@ -543,11 +626,13 @@ class PacketProtocol(asyncio.DatagramProtocol):
         config: BridgeConfig,
         gamepad: VirtualGamepad | None = None,
         mouse: VirtualMouse | None = None,
+        keyboard: VirtualKeyboard | None = None,
     ) -> None:
         self.store = store
         self.config = config
         self.gamepad = gamepad
         self.mouse = mouse
+        self.keyboard = keyboard
         self.transport: asyncio.DatagramTransport | None = None
         self._packet_count = 0
         self._last_report = time.monotonic()
@@ -584,14 +669,23 @@ class PacketProtocol(asyncio.DatagramProtocol):
                 self.mouse.scroll(int(packet.get("steps", 0)))
             elif packet["type"] == "click" and self.mouse is not None:
                 self.mouse.click(str(packet.get("button", "")), float(packet.get("value", 0.0)) >= 0.5)
+            elif packet["type"] == "key" and self.keyboard is not None:
+                key = str(packet.get("key", ""))
+                if "value" in packet:
+                    self.keyboard.set_key(key, float(packet["value"]) >= 0.5)
+                else:
+                    mods = packet.get("mods", [])
+                    self.keyboard.tap(key, mods if isinstance(mods, list) else [])
             elif packet["type"] == "reset":
                 state.buttons.clear()
                 state.axes.clear()
                 if self.gamepad is not None:
                     self.gamepad.release_all()
                 if self.mouse is not None:
-                    self.mouse.click("left", False)
-                    self.mouse.click("right", False)
+                    for button in ("left", "right", "middle"):
+                        self.mouse.click(button, False)
+                if self.keyboard is not None:
+                    self.keyboard.release_all()
             elif packet["type"] == "motion":
                 gyro = packet.get("gyro", {})
                 accel = packet.get("accel", {})
@@ -677,7 +771,7 @@ async def run(config: BridgeConfig) -> None:
     udp_socket.setblocking(False)
     udp_socket.bind((config.host, config.udp_port))
     transport, _ = await loop.create_datagram_endpoint(
-        lambda: PacketProtocol(store, config, VirtualGamepad(), VirtualMouse()),
+        lambda: PacketProtocol(store, config, *create_virtual_devices()),
         sock=udp_socket,
     )
     try:
@@ -700,6 +794,12 @@ def parse_args() -> BridgeConfig:
     parser.add_argument("--name", default=socket.gethostname())
     parser.add_argument("--allow-unpaired", action="store_true")
     parser.add_argument(
+        "--enable-chat",
+        action="store_true",
+        default=os.environ.get("MUSELY_ENABLE_CHAT") == "1",
+        help="Experimental Steam chat. Needs Steam's unauthenticated debug port; see docs/security.md",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Print a once-per-second packet rate (never individual input packets)",
@@ -712,6 +812,7 @@ def parse_args() -> BridgeConfig:
         name=args.name,
         require_pairing=not args.allow_unpaired,
         verbose=args.verbose,
+        enable_chat=args.enable_chat,
     )
 
 

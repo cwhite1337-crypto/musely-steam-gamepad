@@ -1,2 +1,3 @@
 Pillow>=10.0
 zeroconf>=0.132
+vgamepad>=0.1.0; sys_platform == "win32"

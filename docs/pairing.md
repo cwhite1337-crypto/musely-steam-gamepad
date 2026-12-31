@@ -59,10 +59,13 @@ Game, profile and friends endpoints:
 - `GET /api/friends` returns friends from the local Steam config.
 - `GET /api/chat/messages?steam_id=<id64>` returns recent messages with a
   friend, and `POST /api/chat/send` with `{"steam_id", "text"}` sends one.
-  Both, and the `status`/`game`/`unread` fields on `/api/friends`, use the
+  Both, and the `status`/`game`/`unread` fields on `/api/friends`, are
+  **disabled unless the bridge runs with `--enable-chat`** (they return `403`
+  `chat_disabled`) and use the
   Steam client's local debug port (`localhost:8080`, enabled by an empty
   `.cef-enable-remote-debugging` file in the Steam folder), so no Steam login is
-  needed on the phone. They return `503` if the port is unavailable.
+  needed on the phone. They return `503` if the port is unavailable. Read the
+  [security notes](security.md) before enabling.
 - `POST /api/chat` with `{"steam_id": "<id64>"}` opens that friend's chat in
   the Steam client on the PC.
 

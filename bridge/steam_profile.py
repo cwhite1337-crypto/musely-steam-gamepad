@@ -11,11 +11,7 @@ import games
 STEAM_ID_BASE = 76561197960265728
 AVATAR_URL = "https://avatars.steamstatic.com/{}_full.jpg"
 DEFAULT_AVATAR = "fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb"
-STEAM_ROOTS = (
-    Path.home() / ".steam/steam",
-    Path.home() / ".local/share/Steam",
-    Path("/mnt/steam-library/SteamClient"),
-)
+STEAM_ROOTS = games.steam_root_candidates()
 
 
 def _blocks(text: str) -> dict[str, str]:
@@ -54,9 +50,10 @@ def active_user(root: Path | None = None) -> dict | None:
         for steam_id, body in users.items():
             if not steam_id.isdigit():
                 continue
-            stamp = int(_value(body, "timestamp") or 0)
-            if best is None or stamp > best[0]:
-                best = (stamp, steam_id, body)
+            # Steam flags the signed-in account with MostRecent; timestamp is the fallback.
+            rank = (_value(body, "MostRecent") == "1", int(_value(body, "Timestamp") or _value(body, "timestamp") or 0))
+            if best is None or rank > best[0]:
+                best = (rank, steam_id, body)
         if best:
             steam_id = best[1]
             return {

@@ -102,5 +102,22 @@ class SwitchGameTest(unittest.TestCase):
         popen.assert_not_called()
 
 
+class LocalArtTest(unittest.TestCase):
+    def test_finds_header_hashed_and_rejects_bad_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            steamapps = Path(tmp) / "steamapps"
+            cache = Path(tmp) / "appcache" / "librarycache"
+            (cache / "10").mkdir(parents=True)
+            (cache / "10" / "header.jpg").write_bytes(b"x")
+            (cache / "20" / "hash1").mkdir(parents=True)
+            (cache / "20" / "abc123.jpg").write_bytes(b"icon")
+            (cache / "20" / "hash1" / "library_header.jpg").write_bytes(b"xx")
+            dirs = (steamapps,)
+            self.assertEqual(games.local_art("10", dirs).name, "header.jpg")
+            self.assertEqual(games.local_art("20", dirs).name, "library_header.jpg")
+            self.assertIsNone(games.local_art("30", dirs))
+            self.assertIsNone(games.local_art("../10", dirs))
+
+
 if __name__ == "__main__":
     unittest.main()
