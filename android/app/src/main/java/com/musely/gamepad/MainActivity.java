@@ -83,7 +83,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private long timerStartedAt;
     private boolean timerRunning;
     private java.io.File latestSavedCapture;
-    private final Button[] pageTabs = new Button[4];
+    private final Button[] pageTabs = new Button[6];
+    private LinearLayout gamesList;
+    private EditText gamesSearch;
+    private final java.util.List<JSONObject> installedGames = new java.util.ArrayList<>();
+    private boolean launchInProgress;
+    private LinearLayout friendsList;
+    private android.widget.ImageView profileAvatar;
+    private TextView profileName;
+    private String profileSteamId = "";
+    private final android.util.LruCache<String, Bitmap> imageCache =
+            new android.util.LruCache<>(80);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -237,6 +247,25 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gameLabel.setSingleLine(true);
         gameLabel.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(gameLabel, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        LinearLayout profile = new LinearLayout(this);
+        profile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        profile.setPadding(dp(6), 0, dp(14), 0);
+        profile.setBackground(pressable(CARD, CARD_PRESSED, dp(22)));
+        profileAvatar = new android.widget.ImageView(this);
+        profileAvatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        profile.addView(profileAvatar, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        profileName = text("Steam", 11, TEXT, true);
+        profileName.setPadding(dp(8), 0, 0, 0);
+        profile.addView(profileName);
+        profile.setOnClickListener(view -> {
+            if (!profileSteamId.isEmpty()) {
+                showGuidePanel("https://steamcommunity.com/profiles/" + profileSteamId,
+                        profileName.getText().toString());
+            }
+        });
+        LinearLayout.LayoutParams profileParams = new LinearLayout.LayoutParams(-2, dp(38));
+        profileParams.setMargins(0, 0, dp(10), 0);
+        header.addView(profile, profileParams);
         padPill = pill();
         gyroPill = pill();
         connPill = pill();
@@ -253,14 +282,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
         ViewFlipper pages = new ViewFlipper(this);
         pages.setAnimateFirstView(false);
         pages.addView(createHomePage());
+        pages.addView(createGamesPage());
+        pages.addView(createFriendsPage());
         pages.addView(createNotesPage());
         pages.addView(createToolsPage());
         pages.addView(createControllerPage());
 
         rail.addView(pageButton("🏠  HOME", 0, pages));
-        rail.addView(pageButton("📝  NOTES", 1, pages));
-        rail.addView(pageButton("⏰  TIMER", 2, pages));
-        rail.addView(pageButton("🎮  CONTROLLER", 3, pages));
+        rail.addView(pageButton("🕹  GAMES", 1, pages));
+        rail.addView(pageButton("👥  FRIENDS", 2, pages));
+        rail.addView(pageButton("📝  NOTES", 3, pages));
+        rail.addView(pageButton("⏰  TIMER", 4, pages));
+        rail.addView(pageButton("🎮  CONTROLLER", 5, pages));
         body.addView(rail, new LinearLayout.LayoutParams(dp(170), -1));
         body.addView(pages, new LinearLayout.LayoutParams(0, -1, 1.0f));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1.0f));
@@ -274,6 +307,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         root.addView(companionStatus, new LinearLayout.LayoutParams(-1, dp(36)));
 
         updatePageSelection(0);
+        loadProfile();
         refreshPills();
         statusHandler.removeCallbacks(statusPoll);
         statusHandler.post(statusPoll);
@@ -457,6 +491,318 @@ public final class MainActivity extends Activity implements SensorEventListener 
         return page;
     }
 
+    private View createGamesPage() {
+        LinearLayout page = pageLayout();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        gamesSearch = new EditText(this);
+        gamesSearch.setHint("Search installed games");
+        gamesSearch.setSingleLine(true);
+        gamesSearch.setTextColor(TEXT);
+        gamesSearch.setHintTextColor(Color.rgb(117, 130, 143));
+        setTextSize(gamesSearch, 13);
+        gamesSearch.setPadding(dp(14), 0, dp(14), 0);
+        gamesSearch.setBackground(roundRect(CARD, dp(10)));
+        gamesSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                renderGames();
+            }
+        });
+        head.addView(gamesSearch, new LinearLayout.LayoutParams(0, dp(44), 1.0f));
+        Button refresh = new Button(this);
+        refresh.setText("REFRESH");
+        styleSecondaryButton(refresh);
+        refresh.setOnClickListener(view -> loadGames());
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(dp(130), dp(44));
+        refreshParams.setMargins(dp(8), 0, 0, 0);
+        head.addView(refresh, refreshParams);
+        page.addView(head, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        ScrollView scroll = new ScrollView(this);
+        gamesList = new LinearLayout(this);
+        gamesList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(gamesList, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
+        params.setMargins(0, dp(6), 0, 0);
+        page.addView(scroll, params);
+        return page;
+    }
+
+    private void loadGames() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        companionStatus.setText("Reading installed games...");
+        new Thread(() -> {
+            try {
+                JSONObject response = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/games", "GET", null, 8000),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                org.json.JSONArray array = response.getJSONArray("games");
+                java.util.List<JSONObject> loaded = new java.util.ArrayList<>();
+                for (int index = 0; index < array.length(); index++) {
+                    loaded.add(array.getJSONObject(index));
+                }
+                runOnUiThread(() -> {
+                    installedGames.clear();
+                    installedGames.addAll(loaded);
+                    renderGames();
+                    companionStatus.setText(loaded.size() + " installed games");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() ->
+                        companionStatus.setText("Could not read games: " + error.getMessage()));
+            }
+        }).start();
+    }
+
+    private void renderGames() {
+        gamesList.removeAllViews();
+        String query = gamesSearch.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        for (JSONObject game : installedGames) {
+            String name = game.optString("name");
+            if (!query.isEmpty() && !name.toLowerCase(java.util.Locale.ROOT).contains(query)) {
+                continue;
+            }
+            boolean running = game.optBoolean("running");
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), 0, dp(16), 0);
+            row.setClickable(true);
+            row.setBackground(pressable(running ? ACTIVE_TAB : CARD, CARD_PRESSED, dp(10)));
+            android.widget.ImageView icon = new android.widget.ImageView(this);
+            icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            loadImage(game.optString("icon_url"), icon);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(110), dp(41)));
+            TextView title = text(running ? name + "    ● RUNNING" : name, 13,
+                    running ? Color.WHITE : TEXT, false);
+            title.setPadding(dp(14), 0, 0, 0);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(title, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            row.setOnClickListener(view -> confirmLaunch(game));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
+            params.setMargins(0, 0, 0, dp(5));
+            gamesList.addView(row, params);
+        }
+        if (gamesList.getChildCount() == 0) {
+            gamesList.addView(text("No games found", 12, MUTED, false));
+        }
+    }
+
+    private void confirmLaunch(JSONObject game) {
+        if (launchInProgress) {
+            return;
+        }
+        String name = game.optString("name");
+        String appId = game.optString("app_id");
+        String message = game.optBoolean("running")
+                ? name + " is already running."
+                : "This closes the game that is running now and starts " + name + ".";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Switch to " + name + "?")
+                .setMessage(message)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Launch", (dialog, which) -> launchGame(appId, name))
+                .show();
+    }
+
+    private void launchGame(String appId, String name) {
+        String bridge = bridgeHost();
+        launchInProgress = true;
+        companionStatus.setText("Launching " + name + "...");
+        new Thread(() -> {
+            String result;
+            try {
+                byte[] body = new JSONObject().put("app_id", appId).toString()
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                JSONObject response = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/launch", "POST", body, 30000),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                result = "already_running".equals(response.optString("status"))
+                        ? name + " is already running" : "Launching " + name;
+            } catch (Exception error) {
+                result = "Launch failed: " + error.getMessage();
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                launchInProgress = false;
+                companionStatus.setText(message);
+                loadGames();
+                refreshGame();
+            });
+        }).start();
+    }
+
+    private void loadImage(String url, android.widget.ImageView target) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        Bitmap cached = imageCache.get(url);
+        if (cached != null) {
+            target.setImageBitmap(cached);
+            return;
+        }
+        target.setBackgroundColor(Color.rgb(27, 40, 56));
+        new Thread(() -> {
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(6000);
+                Bitmap bitmap = BitmapFactory.decodeStream(connection.getInputStream());
+                connection.disconnect();
+                if (bitmap != null) {
+                    imageCache.put(url, bitmap);
+                    runOnUiThread(() -> target.setImageBitmap(bitmap));
+                }
+            } catch (Exception error) {
+                // Missing art leaves the placeholder colour.
+            }
+        }).start();
+    }
+
+    private void loadProfile() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject me = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/profile", "GET", null, 4000),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                if (me.optString("name").isEmpty()) {
+                    return;
+                }
+                runOnUiThread(() -> {
+                    profileSteamId = me.optString("steam_id");
+                    profileName.setText(me.optString("name"));
+                    loadImage(me.optString("avatar_url"), profileAvatar);
+                });
+            } catch (Exception error) {
+                // The header keeps its placeholder until the bridge answers.
+            }
+        }).start();
+    }
+
+    private View createFriendsPage() {
+        LinearLayout page = pageLayout();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(text("Tap a friend to message them", 11, MUTED, false),
+                new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button chat = new Button(this);
+        chat.setText("STEAM CHAT");
+        styleSecondaryButton(chat);
+        chat.setOnClickListener(view -> showGuidePanel("https://steamcommunity.com/chat/",
+                "Steam Chat"));
+        head.addView(chat, new LinearLayout.LayoutParams(dp(170), dp(44)));
+        page.addView(head, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        ScrollView scroll = new ScrollView(this);
+        friendsList = new LinearLayout(this);
+        friendsList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(friendsList, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
+        params.setMargins(0, dp(6), 0, 0);
+        page.addView(scroll, params);
+        return page;
+    }
+
+    private void loadFriends() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                org.json.JSONArray array = new JSONObject(new String(bridgeRequest(
+                        "http://" + bridge + ":38129/api/friends", "GET", null, 6000),
+                        java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("friends");
+                runOnUiThread(() -> renderFriends(array));
+            } catch (Exception error) {
+                runOnUiThread(() ->
+                        companionStatus.setText("Could not read friends: " + error.getMessage()));
+            }
+        }).start();
+    }
+
+    private void renderFriends(org.json.JSONArray array) {
+        friendsList.removeAllViews();
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject friend = array.optJSONObject(index);
+            if (friend == null) {
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), 0, dp(16), 0);
+            row.setClickable(true);
+            row.setBackground(pressable(CARD, CARD_PRESSED, dp(10)));
+            android.widget.ImageView avatar = new android.widget.ImageView(this);
+            avatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            loadImage(friend.optString("avatar_url"), avatar);
+            row.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView name = text(friend.optString("name"), 13, TEXT, false);
+            name.setPadding(dp(14), 0, 0, 0);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            row.setOnClickListener(view -> friendActions(friend));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
+            params.setMargins(0, 0, 0, dp(5));
+            friendsList.addView(row, params);
+        }
+        if (array.length() == 0) {
+            friendsList.addView(text("No friends found in the local Steam data", 12, MUTED, false));
+        }
+        companionStatus.setText(array.length() + " friends");
+    }
+
+    private void friendActions(JSONObject friend) {
+        String name = friend.optString("name");
+        String steamId = friend.optString("steam_id");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(name)
+                .setItems(new String[]{"Message on this phone (Steam Chat)",
+                        "Open chat on the PC", "View profile"}, (dialog, which) -> {
+                    if (which == 0) {
+                        showGuidePanel("https://steamcommunity.com/chat/", "Steam Chat");
+                    } else if (which == 1) {
+                        openChatOnHost(steamId, name);
+                    } else {
+                        showGuidePanel("https://steamcommunity.com/profiles/" + steamId, name);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openChatOnHost(String steamId, String name) {
+        String bridge = bridgeHost();
+        new Thread(() -> {
+            String result;
+            try {
+                bridgeRequest("http://" + bridge + ":38129/api/chat", "POST",
+                        new JSONObject().put("steam_id", steamId).toString()
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8), 6000);
+                result = "Chat with " + name + " opened on the PC";
+            } catch (Exception error) {
+                result = "Could not open chat: " + error.getMessage();
+            }
+            final String message = result;
+            runOnUiThread(() -> companionStatus.setText(message));
+        }).start();
+    }
+
     private View createToolsPage() {
         LinearLayout page = pageLayout();
         page.addView(sectionLabel("SESSION TIMER"));
@@ -590,6 +936,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         button.setOnClickListener(view -> {
             pages.setDisplayedChild(page);
             updatePageSelection(page);
+            if (page == 1) {
+                loadGames();
+            } else if (page == 2) {
+                loadFriends();
+            }
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 0, 1.0f);
         params.setMargins(0, dp(3), 0, dp(3));
@@ -668,7 +1019,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 String name = session.optString("name", "Steam Community");
                 String guideUrl = session.optString(
                         "guide_url", "https://steamcommunity.com");
-                runOnUiThread(() -> showGuidePanel(guideUrl, name));
+                runOnUiThread(() -> showGuidePanel(guideUrl, "Guides  /  " + name));
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     companionStatus.setText("Host game unavailable: " + error.getMessage());
@@ -681,18 +1032,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void showGuidePanel(String guideUrl, String gameName) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = dialogShell("GUIDES  /  " + gameName.toUpperCase());
+        LinearLayout shell = dialogShell(gameName.toUpperCase());
 
         WebView browser = new WebView(this);
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        browser.setWebViewClient(new android.webkit.WebViewClient());
         browser.setBackgroundColor(Color.rgb(23, 29, 37));
         browser.loadUrl(guideUrl);
         shell.addView(browser, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
         Button close = new Button(this);
-        close.setText("CLOSE GUIDES");
+        close.setText("CLOSE");
         styleSecondaryButton(close);
         close.setOnClickListener(view -> dialog.dismiss());
         shell.addView(close, new LinearLayout.LayoutParams(-1, 90));

@@ -15,4 +15,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run bridge tests
-        run: python -m unittest bridge.test_input_mapping bridge.test_daemon
+        run: python -m unittest bridge.test_input_mapping bridge.test_daemon bridge.test_games bridge.test_steam_profile

@@ -46,8 +46,19 @@ selection and input-isolation guidance.
 6. Include the token in every UDP packet and send it as
    `Authorization: Bearer <token>` on every other bridge request
    (`/api/session`, `/api/screenshot`, `/api/screenshot/latest`,
+   `/api/games`, `/api/launch`, `/api/profile`, `/api/friends`, `/api/chat`,
    `/replay/*`, and `/capture.mjpg`). Requests without a paired token receive
    `401`.
+
+Game, profile and friends endpoints:
+
+- `GET /api/games` lists installed games with `running` and `icon_url`.
+- `POST /api/launch` with `{"app_id": "<digits>"}` closes the running game and
+  launches the chosen installed game.
+- `GET /api/profile` returns the active Steam user's name and avatar.
+- `GET /api/friends` returns friends from the local Steam config.
+- `POST /api/chat` with `{"steam_id": "<id64>"}` opens that friend's chat in
+  the Steam client on the PC.
 
 Example:
 

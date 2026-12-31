@@ -25,6 +25,8 @@ from typing import Any
 from urllib.parse import quote
 
 import auth
+import games
+import steam_profile
 from input_mapping import ControllerState, Vector3
 
 try:
@@ -165,6 +167,20 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self._json(200, {"devices": self.store.devices()})
         elif self.path == "/api/session":
             self._json(200, current_session())
+        elif self.path == "/api/profile":
+            self._json(200, steam_profile.profile() or {})
+        elif self.path == "/api/friends":
+            self._json(200, {"friends": steam_profile.friends()})
+        elif self.path == "/api/games":
+            running = games.running_app_ids()
+            self._json(200, {
+                "games": [
+                    {**game, "running": game["app_id"] in running,
+                     "icon_url": games.icon_url(game["app_id"])}
+                    for game in games.installed_games()
+                ],
+                "running": running,
+            })
         elif self.path == "/api/screenshot/latest":
             try:
                 body = SCREENSHOT_FILE.read_bytes()
@@ -194,10 +210,27 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/screenshot":
             if self._require_auth():
                 self._take_screenshot()
+        elif self.path == "/api/chat":
+            if self._require_auth():
+                request = self._read_json() or {}
+                result = steam_profile.open_chat(str(request.get("steam_id", "")))
+                self._json(200 if result["ok"] else 404, result)
+        elif self.path == "/api/launch":
+            if self._require_auth():
+                self._launch_game()
         elif self.path == "/api/pair":
             self._pair()
         else:
             self._json(404, {"error": "not_found"})
+
+    def _launch_game(self) -> None:
+        request = self._read_json()
+        app_id = str(request.get("app_id", "")) if request else ""
+        if not app_id.isdigit():
+            self._json(400, {"error": "invalid_request"})
+            return
+        result = games.switch_game(app_id)
+        self._json(200 if result.get("ok") else 409, result)
 
     def _take_screenshot(self) -> None:
         environment = os.environ.copy()
@@ -280,25 +313,7 @@ def current_session() -> dict[str, Any]:
     if app_match:
         running_app_id = app_match.group(1)
 
-    manifests = [
-        Path.home() / ".steam/steam/steamapps",
-        Path.home() / ".local/share/Steam/steamapps",
-        Path("/mnt/steam-library/SteamClient/steamapps"),
-    ]
-    library_files = [
-        path / "libraryfolders.vdf"
-        for path in manifests
-    ]
-    for library_file in library_files:
-        try:
-            library_text = library_file.read_text(errors="replace")
-        except OSError:
-            continue
-        for library_path in re.findall(r'"path"\s+"([^"]+)"', library_text):
-            manifests.append(Path(library_path) / "steamapps")
-    for steamapps in manifests:
-        if not steamapps.exists():
-            continue
+    for steamapps in games.steamapps_dirs():
         for manifest in steamapps.glob("appmanifest_*.acf"):
             try:
                 contents = manifest.read_text(errors="replace")
