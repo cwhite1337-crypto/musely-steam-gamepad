@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Home page now has Achievements and Gallery tiles; "Instant Replay" is now "Clips".
+
 ## 0.2.2
 
 - Fixed EXIT GAMEPLAY leaving the phone stuck on the gameplay screen.
