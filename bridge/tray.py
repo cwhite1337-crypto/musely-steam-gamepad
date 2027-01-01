@@ -138,7 +138,47 @@ def build_icon():
     return pystray.Icon("musely-bridge", _icon_image(), "Musely bridge", menu)
 
 
+def _tolerate_missing_notifier() -> None:
+    """Keep the tray alive on desktops with no notification service.
+
+    pystray's notifier blocks for ~25 s and then aborts the whole icon when
+    org.freedesktop.Notifications has no owner; notifications then simply no-op.
+    """
+    try:
+        from pystray._util import notify_dbus
+    except Exception:
+        return
+    original = notify_dbus.Notifier
+
+    class Notifier(original):
+        def __init__(self):
+            from gi.repository import Gio, GLib
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            owned = bus.call_sync(
+                "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                "NameHasOwner", GLib.Variant("(s)", (notify_dbus.DESTINATION,)),
+                None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+            self._notify = None
+            self._nid = 0
+            if owned:
+                super().__init__()
+
+        def notify(self, *args):
+            if self._notify is not None:
+                try:
+                    super().notify(*args)
+                except Exception:
+                    pass
+
+        def hide(self):
+            if self._notify is not None:
+                super().hide()
+
+    notify_dbus.Notifier = Notifier
+
+
 def main() -> None:
+    _tolerate_missing_notifier()
     try:
         icon = build_icon()
     except Exception as error:
