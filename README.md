@@ -31,6 +31,12 @@ alt-tab for, and doubles as the controller.
 - **Desktop tray icon.** Shows the pairing code and lets you assign paired phones to Player 1-4.
 - **Works with any controller** Android supports, not one specific model.
 
+## Get started in three steps
+
+1. **PC:** install the bridge from the [latest release](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases) (`./packaging/install-linux.sh` on Linux, the Setup `.exe` on Windows).
+2. **Phone:** install `MuselyCompanion-Android-v*.apk` from the same page.
+3. **Pair:** right-click the Musely tray icon on the PC and read **Pairing code**. On the phone tap **FIND BRIDGE**, type the code and tap **PAIR**. Details and fixes: [Quickstart, step 3](docs/quickstart.md#3-pair-your-phone).
+
 ## Screenshots
 
 | Home | Game library |

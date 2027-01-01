@@ -270,5 +270,27 @@ class CurrentSessionTests(unittest.TestCase):
         self.assertFalse(self.session(ps, []).get("running"))
 
 
+class SteamScreenshotTests(unittest.TestCase):
+    def test_lists_newest_first_and_rejects_bad_ids(self):
+        import os
+        import shots
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "1462040" / "screenshots"
+            (folder / "thumbnails").mkdir(parents=True)
+            old, new = folder / "a.jpg", folder / "b.jpg"
+            old.write_bytes(b"1")
+            new.write_bytes(b"22")
+            os.utime(old, (1000, 1000))
+            os.utime(new, (2000, 2000))
+            (folder / "notes.txt").write_text("x")
+            ids = [item["id"] for item in shots.list_screenshots(Path(tmp))]
+            self.assertEqual(ids, ["1462040/b.jpg", "1462040/a.jpg"])
+            self.assertEqual(shots.screenshot_path("1462040/a.jpg", Path(tmp)), old)
+            self.assertIsNone(shots.screenshot_path("1462040/../../etc/passwd", Path(tmp)))
+            self.assertIsNone(shots.screenshot_path("../x/a.jpg", Path(tmp)))
+
+
 if __name__ == "__main__":
     unittest.main()

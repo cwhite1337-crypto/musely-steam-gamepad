@@ -8,6 +8,8 @@
 - Fixed "Playing Proton"/"Playing Steam" shown when no game is running.
 - Fixed the Achievements and Options tab labels being swapped, and a stale footer message.
 - Fixed a bridge crash at startup (zeroconf blocked the event loop), a double-launch race, and an empty log (the pairing code now appears in it).
+- Gallery now also lists the clips and Steam (F12) screenshots stored on the PC, so they survive reinstalling the phone app.
+- Clearer pairing instructions in the README and Quickstart.
 - Power: fallback chain for Sleep/Reboot; playtime no longer exceeds total.
 
 ## 0.2.4

@@ -54,22 +54,41 @@ is normal for apps that are not from the Play Store.
 
 The app updates itself afterwards: **Options -> Check for updates**.
 
-## 3. Pair
+## 3. Pair your phone
 
-1. Open Musely on the phone and tap **FIND BRIDGE**. If it is not found, type
-   the host's IP address instead.
-2. On the host, get the six-digit pairing code:
-   - Linux: right-click the Musely tray icon and read **Pairing code** (click it
-     to show it large, or use **Copy pairing code**). The tray needs the
-     `gir1.2-ayatanaappindicator3-0.1` package, which the installer adds. If no
-     tray icon appears, read the code from `~/.local/state/musely/bridge.log`.
-   - Windows: the bridge console window it opens
-3. Enter the code on the phone and tap **PAIR**.
+Pairing links one phone to the bridge. You do it once per phone. Both devices
+must be on the same Wi-Fi network.
 
-To use several phones, right-click the tray icon, open **Controllers** and pick
-Player 1-4 for each paired device. Each player gets its own virtual controller.
+**On the PC**
 
-The code changes every time the bridge restarts. Pairing happens once per phone.
+1. Find the Musely icon in the system tray (the row of small icons by the
+   clock). On Windows the tray icon is not available yet; use the bridge window.
+2. Right-click it and look at the top line: **Pairing code: 123456**. Click that
+   line to show the code in a large window, or choose **Copy pairing code**.
+
+**On the phone**
+
+3. Open Musely and tap **FIND BRIDGE**. Your PC's name appears and its address
+   is filled in. If it is not found, type the PC's IP address yourself.
+4. Type the six-digit code and tap **PAIR**.
+5. The Home screen opens. The **BRIDGE** pill at the bottom turns green. You are
+   done.
+
+Good to know:
+
+- The code changes whenever the bridge restarts, so always read the current one.
+- **No tray icon?** On Ubuntu and Debian run
+  `sudo apt install gir1.2-ayatanaappindicator3-0.1` and log out and in again
+  (or run `systemctl --user restart musely-bridge`). On GNOME you also need the
+  "AppIndicator" extension. Without a tray, read the code from
+  `~/.local/state/musely/bridge.log` (Linux) or the bridge window (Windows).
+- **Several phones?** Pair each one the same way. Then right-click the tray
+  icon, open **Controllers** and choose Player 1-4 for each phone. Each player
+  gets their own virtual controller in Steam.
+- **Phone not found or "Wrong code"?** Check both devices are on the same
+  network, that the bridge is running (`systemctl --user status musely-bridge` on
+  Linux), that the firewall allows ports 38127-38131, and that you typed the
+  newest code.
 
 ## 4. Use it
 

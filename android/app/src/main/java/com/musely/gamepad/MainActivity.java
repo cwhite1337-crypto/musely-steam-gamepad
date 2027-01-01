@@ -3868,6 +3868,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }));
         }
         galleryGrid.removeAllViews();
+        LinearLayout pcBox = new LinearLayout(this);
+        pcBox.setOrientation(LinearLayout.VERTICAL);
+        galleryGrid.addView(pcBox, new LinearLayout.LayoutParams(-1, -2));
+        loadPcMedia(pcBox);
         java.io.File[] files = mediaDir().listFiles((dir, name) -> {
             String lower = name.toLowerCase(java.util.Locale.US);
             return lower.endsWith(".png") || lower.endsWith(".mp4");
@@ -3903,6 +3907,142 @@ public final class MainActivity extends Activity implements SensorEventListener 
         for (int index = 0; index < filler; index++) {
             row.addView(new View(this), cardParams());
         }
+    }
+
+    // Steam keeps clips and F12 screenshots on the PC, so they survive a phone reinstall.
+    private void loadPcMedia(LinearLayout box) {
+        final String host = bridgeHost();
+        final int filter = galleryFilter;
+        if (host.isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            java.util.List<String[]> clips = new java.util.ArrayList<>();
+            java.util.List<String[]> shots = new java.util.ArrayList<>();
+            try {
+                if (filter != 1) {
+                    org.json.JSONArray array = new org.json.JSONObject(new String(bridgeRequest(
+                            "http://" + host + ":38129/api/clips", "GET", null, 6000)))
+                            .optJSONArray("clips");
+                    for (int i = 0; array != null && i < array.length(); i++) {
+                        org.json.JSONObject item = array.getJSONObject(i);
+                        clips.add(new String[] {item.getString("id"), item.optString("stamp"),
+                                String.valueOf(Math.round(item.optDouble("seconds")))});
+                    }
+                }
+                if (filter != 2) {
+                    org.json.JSONArray array = new org.json.JSONObject(new String(bridgeRequest(
+                            "http://" + host + ":38129/api/steam-screenshots", "GET", null, 6000)))
+                            .optJSONArray("screenshots");
+                    for (int i = 0; array != null && i < array.length(); i++) {
+                        org.json.JSONObject item = array.getJSONObject(i);
+                        shots.add(new String[] {item.getString("id"),
+                                String.valueOf(item.optLong("modified"))});
+                    }
+                }
+            } catch (Exception ignored) {
+                // Offline: only the phone's own media is shown.
+            }
+            runOnUiThread(() -> {
+                box.removeAllViews();
+                if (clips.isEmpty() && shots.isEmpty()) {
+                    return;
+                }
+                TextView heading = text("ON THE PC", 11, STEAM_BLUE, true);
+                heading.setPadding(dp(4), dp(8), 0, dp(4));
+                box.addView(heading);
+                for (String[] clip : clips) {
+                    box.addView(steamClipRow(host, clip, clipId -> openPcClip(host, clipId)));
+                }
+                for (String[] shot : shots) {
+                    box.addView(pcShotRow(host, shot));
+                }
+                TextView phone = text("ON THIS PHONE", 11, STEAM_BLUE, true);
+                phone.setPadding(dp(4), dp(12), 0, dp(4));
+                box.addView(phone);
+            });
+        }).start();
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void openPcClip(String host, String clipId) {
+        java.io.File saved = savedSteamClip(clipId);
+        if (saved != null) {
+            showMediaViewer(saved);
+            return;
+        }
+        toast("Fetching the clip from your PC. Long clips can take a minute...");
+        new Thread(() -> {
+            java.io.File file = null;
+            try {
+                file = downloadSteamClip(host, clipId);
+            } catch (Exception ignored) {
+                // Reported below.
+            }
+            java.io.File done = file;
+            runOnUiThread(() -> {
+                if (done == null) {
+                    toast("Couldn't fetch that clip from the PC.");
+                } else {
+                    showMediaViewer(done);
+                }
+            });
+        }).start();
+    }
+
+    private View pcShotRow(String host, String[] shot) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        row.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
+        android.widget.ImageView thumb = new android.widget.ImageView(this);
+        thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(Color.BLACK);
+        row.addView(thumb, new LinearLayout.LayoutParams(dp(96), dp(54)));
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(10), 0, 0, 0);
+        labels.addView(text("Steam screenshot", 13, TEXT, true));
+        labels.addView(text(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",
+                java.util.Locale.US).format(new java.util.Date(Long.parseLong(shot[1]) * 1000L)),
+                11, MUTED, false));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, 0, 0, dp(6));
+        row.setLayoutParams(params);
+        String url = "http://" + host + ":38129/api/steam-screenshots/image?id=" + Uri.encode(shot[0]);
+        new Thread(() -> {
+            try {
+                byte[] data = bridgeRequest(url, "GET", null, 15000);
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = 4;
+                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                runOnUiThread(() -> thumb.setImageBitmap(bitmap));
+            } catch (Exception ignored) {
+                // The black placeholder stays.
+            }
+        }).start();
+        row.setOnClickListener(view -> new Thread(() -> {
+            java.io.File saved = null;
+            try {
+                saved = saveBytesToPhone(bridgeRequest(url, "GET", null, 30000), "steam");
+            } catch (Exception ignored) {
+                // Reported below.
+            }
+            java.io.File done = saved;
+            runOnUiThread(() -> {
+                if (done == null) {
+                    toast("Couldn't fetch that screenshot from the PC.");
+                } else {
+                    showMediaViewer(done);
+                }
+            });
+        }).start());
+        return row;
     }
 
     private LinearLayout.LayoutParams cardParams() {

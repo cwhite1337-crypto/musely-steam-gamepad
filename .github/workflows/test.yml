@@ -14,8 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install bridge dependencies
+        run: python -m pip install cryptography
       - name: Run bridge tests
-        run: python -m unittest bridge.test_input_mapping bridge.test_daemon bridge.test_games bridge.test_steam_profile bridge.test_virtual_gamepad bridge.test_telemetry_update
+        run: python -m unittest bridge.test_input_mapping bridge.test_daemon bridge.test_games bridge.test_steam_profile bridge.test_virtual_gamepad bridge.test_telemetry_update bridge.test_achievements bridge.test_overview_power bridge.test_secure
       - name: Check installer scripts
         run: |
           for script in packaging/*.sh packaging/steamdeck/*.sh; do bash -n "$script"; done

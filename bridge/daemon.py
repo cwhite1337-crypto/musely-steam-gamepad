@@ -32,6 +32,7 @@ import achievements
 import overview
 import power
 import replay
+import shots
 import secure
 import steam_chat
 import steam_profile
@@ -325,6 +326,24 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self._replay_clip(parse_qs(urlparse(self.path).query).get("id", [""])[0])
         elif self.path.startswith("/api/replay/clip"):
             self._replay_clip()
+        elif self.path == "/api/steam-screenshots":
+            self._json(200, {"screenshots": shots.list_screenshots()})
+        elif self.path.startswith("/api/steam-screenshots/image?"):
+            image = shots.screenshot_path(
+                parse_qs(urlparse(self.path).query).get("id", [""])[0])
+            try:
+                body = image.read_bytes() if image else b""
+            except OSError:
+                body = b""
+            if not body:
+                self._json(404, {"error": "screenshot_not_available"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "image/png" if image.suffix.lower() == ".png" else "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/api/screenshot/latest":
             try:
                 body = SCREENSHOT_FILE.read_bytes()
