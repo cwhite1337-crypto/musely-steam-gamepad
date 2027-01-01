@@ -11,17 +11,17 @@ You need two things: the **bridge** on the PC that runs Steam, and the
 
 | Your PC | Download |
 | --- | --- |
-| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS and other x86_64 Linux | [`MuselyBridge-Linux-x86_64-v0.2.4.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyBridge-Linux-x86_64-v0.2.4.tar.gz), then run `packaging/install-linux.sh` |
-| Windows 10 / 11 | [`MuselyBridge-Windows-Setup-v0.2.4.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyBridge-Windows-Setup-v0.2.4.exe) (**untested**: built by CI but not yet run on a real PC; the installer is unsigned, so SmartScreen will warn) |
-| Steam Deck or SteamOS with Decky Loader | [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyGamepad-Decky.zip) |
+| Ubuntu, Debian, Fedora, Arch, CachyOS, SteamOS and other x86_64 Linux | [`MuselyBridge-Linux-x86_64-v0.2.5.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyBridge-Linux-x86_64-v0.2.5.tar.gz), then run `packaging/install-linux.sh` |
+| Windows 10 / 11 | [`MuselyBridge-Windows-Setup-v0.2.5.exe`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyBridge-Windows-Setup-v0.2.5.exe) (**untested**: built by CI but not yet run on a real PC; the installer is unsigned, so SmartScreen will warn) |
+| Steam Deck or SteamOS with Decky Loader | [`MuselyGamepad-Decky.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyGamepad-Decky.zip) |
 
 ## Companion app
 
 | Your device | Download |
 | --- | --- |
-| Android phone or tablet (8.1+) | [`MuselyCompanion-Android-v0.2.4.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyCompanion-Android-v0.2.4.apk) |
-| Steam Deck (limited GTK client) | [`MuselyCompanion-SteamDeck-v0.2.4.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyCompanion-SteamDeck-v0.2.4.tar.gz) |
-| iPhone / iPad | [`MuselyGamepad-iOS-source-v0.2.4.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.4/MuselyGamepad-iOS-source-v0.2.4.zip) (build it yourself in Xcode; no signed build yet) |
+| Android phone or tablet (8.1+) | [`MuselyCompanion-Android-v0.2.5.apk`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyCompanion-Android-v0.2.5.apk) |
+| Steam Deck (limited GTK client) | [`MuselyCompanion-SteamDeck-v0.2.5.tar.gz`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyCompanion-SteamDeck-v0.2.5.tar.gz) |
+| iPhone / iPad | [`MuselyGamepad-iOS-source-v0.2.5.zip`](https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases/download/v0.2.5/MuselyGamepad-iOS-source-v0.2.5.zip) (build it yourself in Xcode; no signed build yet) |
 
 ## Install
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
 - Encrypted transport: the API now runs over HTTPS (port 38131) with a certificate the phone pins, and controller/motion packets are AES-256-GCM encrypted with replay protection. Measured overhead is well under a millisecond. Phones must pair again.
 - Battery percentage pill (with a charging indicator) in the status bar.
