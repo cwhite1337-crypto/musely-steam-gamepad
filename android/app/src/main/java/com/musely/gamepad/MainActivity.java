@@ -171,6 +171,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private float scrollSpeed = 1f;
     private float deadzone = 0.08f;
     private boolean haptics = true;
+    private boolean soundsOn = true;
+    private UiSounds uiSounds;
+    private boolean pageChanged;
+    private float touchDownX;
+    private float touchDownY;
     private boolean gyroOn = true;
     private boolean chatEnabled;
     private TextView updateStatus;
@@ -229,6 +234,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         loadOptions();
         notesStore = new NotesStore(getPreferences(MODE_PRIVATE));
+        Theme.init(this);
         applyTheme(Theme.byId(prefs().getString("theme", Theme.DEFAULT_ID)));
         hideSystemBars();
         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
@@ -583,7 +589,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         boolean gyro = gyroscope != null;
         setPill(connPill, bridgeReachable ? "● BRIDGE" : "● OFFLINE", bridgeReachable);
         setPill(padPill, pad ? "● " + controllerPillName() : "○ NO PAD", pad);
-        setPill(gyroPill, gyro ? "● GYRO" : "○ NO GYRO", gyro);
+        setPill(gyroPill, !gyro ? "○ NO GYRO" : gyroOn ? "● GYRO" : "○ GYRO OFF", gyro && gyroOn);
         refreshBatteryPill();
         if (controllerState != null) {
             controllerState.setText(
@@ -709,6 +715,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gameplayMode = false;
         lastSent.clear();
         sender.send(UdpSender.json("type", "reset"));
+        gyroKey = null;
         gameplayGame = null;
         gameplayPad = null;
         gameplayEcho = null;
@@ -732,8 +739,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
         boolean pad = gamepadConnected();
-        gameplayPad.setText(pad ? "● " + controllerNames() + "  ·  controls go to the PC"
-                : "○ No controller detected  ·  plug any controller into the phone");
+        gameplayPad.setText(pad ? "● " + controllerNames() : "○ No controller");
         gameplayPad.setTextColor(pad ? GOOD : BAD);
     }
 
@@ -766,23 +772,36 @@ public final class MainActivity extends Activity implements SensorEventListener 
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         center.setPadding(dp(10), 0, dp(10), 0);
-        TextView mode = text("GAMEPLAY MODE", 10, STEAM_GREEN, true);
-        mode.setLetterSpacing(0.2f);
-        center.addView(mode);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         gameplayGame = text(currentGame.isEmpty() ? "No game detected" : currentGame,
-                14, Color.WHITE, true);
-        gameplayGame.setGravity(Gravity.CENTER);
-        gameplayGame.setMaxLines(2);
+                13, Color.WHITE, true);
+        gameplayGame.setSingleLine(true);
         gameplayGame.setEllipsize(TextUtils.TruncateAt.END);
-        gameplayGame.setPadding(0, dp(4), 0, dp(2));
-        center.addView(gameplayGame);
+        gameplayGame.setPadding(dp(4), 0, 0, 0);
+        header.addView(gameplayGame, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button exit = new Button(this);
+        exit.setText("EXIT");
+        exit.setTextSize(10);
+        styleSecondaryButton(exit);
+        exit.setPadding(dp(8), 0, dp(8), 0);
+        exit.setOnClickListener(view -> exitGameplay());
+        header.addView(exit, new LinearLayout.LayoutParams(dp(56), dp(28)));
+        center.addView(header, new LinearLayout.LayoutParams(-1, dp(30)));
+        LinearLayout status = new LinearLayout(this);
+        status.setOrientation(LinearLayout.HORIZONTAL);
         gameplayPad = text("", 10, MUTED, false);
-        gameplayPad.setGravity(Gravity.CENTER);
-        center.addView(gameplayPad);
-        gameplayEcho = text("", 22, STEAM_BLUE, true);
+        gameplayPad.setSingleLine(true);
+        gameplayPad.setEllipsize(TextUtils.TruncateAt.END);
+        gameplayPad.setPadding(dp(4), 0, 0, 0);
+        status.addView(gameplayPad, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        gameplayEcho = text("", 11, STEAM_BLUE, true);
         gameplayEcho.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        gameplayEcho.setGravity(Gravity.CENTER);
-        center.addView(gameplayEcho, new LinearLayout.LayoutParams(-1, dp(18)));
+        gameplayEcho.setGravity(Gravity.END);
+        gameplayEcho.setSingleLine(true);
+        status.addView(gameplayEcho, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        center.addView(status, new LinearLayout.LayoutParams(-1, dp(16)));
         perfStrip = text("", 10, MUTED, false);
         perfStrip.setGravity(Gravity.CENTER);
         perfStrip.setSingleLine(true);
@@ -791,7 +810,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         perfStrip.setVisibility(stripOn ? View.VISIBLE : View.GONE);
         perfStripGraph.setVisibility(stripOn ? View.VISIBLE : View.GONE);
         center.addView(perfStrip);
-        center.addView(perfStripGraph, new LinearLayout.LayoutParams(-1, dp(24)));
+        center.addView(perfStripGraph, new LinearLayout.LayoutParams(-1, dp(14)));
         gameplayAch = text("", 10, MUTED, false);
         gameplayAch.setGravity(Gravity.CENTER);
         gameplayAch.setSingleLine(true);
@@ -799,14 +818,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
         center.addView(gameplayAch);
         gameplayAchBar = achievementBar();
         gameplayAchBar.setVisibility(View.GONE);
-        center.addView(gameplayAchBar, new LinearLayout.LayoutParams(-1, dp(6)));
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(4));
+        barParams.setMargins(0, 0, 0, dp(4));
+        center.addView(gameplayAchBar, barParams);
         startPerfPolling();
 
-        LinearLayout keysSteam = tileRow();
-        addQuickKey(keysSteam, "gamepad-2", "STEAM", STEAM_BLUE,
-                () -> sender.sendAction("steam_menu"), this::pulseGuideButton);
-        center.addView(keysSteam, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         java.util.List<Object[]> tiles = new java.util.ArrayList<>();
+        tiles.add(new Object[] {"gamepad-2", "STEAM", STEAM_BLUE, (Runnable) () -> sender.sendAction("steam_menu"),
+                (Runnable) this::pulseGuideButton});
         if (prefs().getBoolean("qk_keys", true)) {
             tiles.add(new Object[] {"keyboard", "KEYS", Color.rgb(198, 120, 221),
                     (Runnable) this::toggleKeyboard});
@@ -833,28 +852,49 @@ public final class MainActivity extends Activity implements SensorEventListener 
             tiles.add(new Object[] {"activity", "FPS", Color.rgb(97, 175, 239),
                     (Runnable) () -> sender.sendAction("perf_overlay")});
         }
-        for (int index = 0; index < tiles.size(); index += 4) {
+        tiles.add(new Object[] {"smartphone", "GYRO", GOOD, (Runnable) this::toggleGyro});
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setGravity(Gravity.CENTER);
+        Object[] steam = tiles.remove(0);
+        LinearLayout steamRow = tileRow();
+        steamRow.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        LinearLayout steamKey = addQuickKey(steamRow, (String) steam[0], (String) steam[1],
+                (Integer) steam[2], (Runnable) steam[3], (Runnable) steam[4]);
+        steamKey.setBackground(pressable(Color.argb(70, 102, 192, 244), CARD_PRESSED, dp(40)));
+        steamKey.removeAllViews();
+        steamKey.addView(iconView((String) steam[0], (Integer) steam[2], dp(2)),
+                new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView steamCaption = text("STEAM", 10, TEXT, true);
+        steamCaption.setGravity(Gravity.CENTER);
+        steamKey.addView(steamCaption);
+        ((LinearLayout.LayoutParams) steamKey.getLayoutParams()).weight = 1.6f;
+        steamRow.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        grid.addView(steamRow, new LinearLayout.LayoutParams(-1, dp(92)));
+        int columns = 3;
+        for (int index = 0; index < tiles.size(); index += columns) {
             LinearLayout row = tileRow();
-            for (int column = index; column < index + 4; column++) {
+            for (int column = index; column < index + columns; column++) {
                 if (column >= tiles.size()) {
-                    row.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1.0f));
+                    LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, -1, 1.0f);
+                    gap.setMargins(dp(3), dp(3), dp(3), dp(3));
+                    row.addView(new View(this), gap);
                     continue;
                 }
                 Object[] tile = tiles.get(column);
-                addQuickKey(row, (String) tile[0], (String) tile[1], (Integer) tile[2],
-                        (Runnable) tile[3]);
+                LinearLayout key = addQuickKey(row, (String) tile[0], (String) tile[1],
+                        (Integer) tile[2], (Runnable) tile[3],
+                        tile.length > 4 ? (Runnable) tile[4] : null);
+                if ("GYRO".equals(tile[1])) {
+                    gyroKey = key;
+                }
             }
-            center.addView(row, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+            grid.addView(row, new LinearLayout.LayoutParams(-1, dp(62)));
         }
+        center.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
-        Button exit = new Button(this);
-        exit.setText("EXIT GAMEPLAY");
-        styleSecondaryButton(exit);
-        exit.setOnClickListener(view -> exitGameplay());
-        LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(-1, dp(38));
-        exitParams.setMargins(dp(5), dp(4), dp(5), 0);
-        center.addView(exit, exitParams);
-        root.addView(center, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        refreshGyroKey();
+        root.addView(center, new LinearLayout.LayoutParams(0, -1, 1.35f));
 
         TrackpadView rightPad = new TrackpadView(this, "MOUSE", "tap = click  ·  tap, then hold = drag",
                 new TrackpadView.Listener() {
@@ -1002,7 +1042,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     CARD_PRESSED, dp(6)));
             view.setClickable(true);
             view.setOnClickListener(clicked -> {
-                clicked.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 pressKey(key);
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -1063,7 +1102,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void addPad(LinearLayout root, TrackpadView pad) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.35f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
         params.setMargins(dp(4), dp(4), dp(4), dp(4));
         root.addView(pad, params);
     }
@@ -1073,12 +1112,23 @@ public final class MainActivity extends Activity implements SensorEventListener 
         sender.send(UdpSender.json("type", "click", "button", button, "value", 0));
     }
 
-    private void addQuickKey(LinearLayout row, String icon, String title, int accent,
+    private LinearLayout addQuickKey(LinearLayout row, String icon, String title, int accent,
             Runnable action) {
-        addQuickKey(row, icon, title, accent, action, null);
+        return addQuickKey(row, icon, title, accent, action, null);
     }
 
-    private void addQuickKey(LinearLayout row, String icon, String title, int accent,
+    private void fillQuickKey(LinearLayout key, String icon, String title, int accent) {
+        key.removeAllViews();
+        int size = currentTheme != null && currentTheme.sprite != null ? dp(32) : dp(24);
+        key.addView(iconView(icon, accent, dp(2)), new LinearLayout.LayoutParams(size, size));
+        TextView caption = text(title, 8, TEXT, true);
+        caption.setPadding(0, 0, 0, 0);
+        caption.setSingleLine(true);
+        caption.setGravity(Gravity.CENTER);
+        key.addView(caption);
+    }
+
+    private LinearLayout addQuickKey(LinearLayout row, String icon, String title, int accent,
             Runnable action, Runnable longAction) {
         LinearLayout key = new LinearLayout(this);
         key.setOrientation(LinearLayout.VERTICAL);
@@ -1093,19 +1143,42 @@ public final class MainActivity extends Activity implements SensorEventListener 
             });
         }
         key.setOnClickListener(view -> {
-            if (haptics) {
-                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            }
             action.run();
         });
-        key.addView(iconView(icon, accent, dp(2)), new LinearLayout.LayoutParams(dp(22), dp(22)));
-        TextView caption = text(title, 8, TEXT, true);
-        caption.setSingleLine(true);
-        caption.setGravity(Gravity.CENTER);
-        key.addView(caption);
+        fillQuickKey(key, icon, title, accent);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1.0f);
         params.setMargins(dp(3), dp(3), dp(3), dp(3));
         row.addView(key, params);
+        return key;
+    }
+
+    private LinearLayout gyroKey;
+
+    private void refreshGyroKey() {
+        if (gyroKey != null) {
+            fillQuickKey(gyroKey, "smartphone", gyroOn ? "GYRO" : "GYRO ✕",
+                    gyroOn ? GOOD : MUTED);
+        }
+        if (gyroPill != null) {
+            setPill(gyroPill, gyroscope == null ? "○ NO GYRO" : gyroOn ? "● GYRO" : "○ GYRO OFF",
+                    gyroscope != null && gyroOn);
+        }
+    }
+
+    private void toggleGyro() {
+        if (gyroscope == null) {
+            echoInput("No gyro sensor");
+            return;
+        }
+        gyroOn = !gyroOn;
+        prefs().edit().putBoolean("gyro", gyroOn).apply();
+        if (!gyroOn && connected) {
+            // Stop the PC from holding the last tilt.
+            sender.send(UdpSender.json("type", "motion", "gyro", vector(new float[3]),
+                    "accel", vector(latestAccel), "timestamp", System.currentTimeMillis() / 1000.0));
+        }
+        refreshGyroKey();
+        echoInput(gyroOn ? "Gyro on" : "Gyro off");
     }
 
     private String notesGameName() {
@@ -2220,6 +2293,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         scrollSpeed = prefs().getInt("scroll_speed", 100) / 100f;
         deadzone = prefs().getInt("deadzone", 8) / 100f;
         haptics = prefs().getBoolean("haptics", true);
+        soundsOn = prefs().getBoolean("ui_sounds", true);
         gyroOn = prefs().getBoolean("gyro", true);
         nintendoLayout = prefs().getBoolean("nintendo_layout", false);
         if (prefs().getBoolean("keep_awake", true)) {
@@ -2576,10 +2650,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 "nintendo_layout", false, this::refreshControllerViews);
         addSlider(page, "Stick dead zone", "deadzone", 8, 0, 30, "%");
         addToggle(page, "Send gyro to the PC", "Turn off to save battery and Wi-Fi traffic",
-                "gyro", true, null);
+                "gyro", true, this::refreshGyroKey);
 
         page.addView(sectionLabel("DISPLAY AND FEEL"));
-        addToggle(page, "Haptic feedback", "Tiny buzz on quick keys", "haptics", true, null);
+        addToggle(page, "Haptic feedback", "Tiny buzz when you tap buttons", "haptics", true, null);
+        addToggle(page, "Interface sounds", "Soft clicks and page-change tones", "ui_sounds", true,
+                null);
         addToggle(page, "Keep the screen on", "", "keep_awake", true, null);
 
         page.addView(sectionLabel("ABOUT"));
@@ -2592,6 +2668,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 "https://github.com/" + AppUpdater.REPO, "Musely on GitHub"));
         about.addView(open, new LinearLayout.LayoutParams(dp(110), dp(40)));
         addOptionRow(page, about);
+
+        LinearLayout developers = optionRow("Game developers: submit map data",
+                "Add your game's official map to the app");
+        Button submitMaps = new Button(this);
+        submitMaps.setText("SUBMIT");
+        styleSecondaryButton(submitMaps);
+        submitMaps.setOnClickListener(view -> showGuidePanel(
+                "https://github.com/cwhite1337-crypto/musely-map-packs", "Musely map packs"));
+        developers.addView(submitMaps, new LinearLayout.LayoutParams(dp(110), dp(40)));
+        addOptionRow(page, developers);
 
         LinearLayout support = optionRow("Support the project",
                 "Venmo @pecaroo22, completely optional");
@@ -2794,7 +2880,34 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 new Theme.SpriteDrawable(currentTheme, dp(5), 26, true)});
     }
 
+    private String themeIconsFor;
+    private java.util.Map<String, String[]> themeIcons = new java.util.HashMap<>();
+
+    private android.graphics.drawable.Drawable themedIcon(String name) {
+        if (currentTheme == null || currentTheme.sprite == null) {
+            return null;
+        }
+        if (!currentTheme.id.equals(themeIconsFor)) {
+            themeIcons = Theme.loadIcons(this, currentTheme);
+            themeIconsFor = currentTheme.id;
+        }
+        String key;
+        switch (name) {
+            case "gamepad-2": key = "gamepad"; break;
+            case "notebook-pen": key = "notebook"; break;
+            case "book-open": key = "book"; break;
+            default: key = name;
+        }
+        String[] rows = themeIcons.get(key);
+        return rows == null ? null : new Theme.IconDrawable(currentTheme, rows);
+    }
+
     private android.graphics.drawable.Drawable icon(String name, int color) {
+        android.graphics.drawable.Drawable themed = themedIcon(name);
+        if (themed != null) {
+            themed.setAlpha(color == MUTED ? 110 : 255);
+            return themed;
+        }
         int id = getResources().getIdentifier(
                 "ic_" + name.replace('-', '_'), "drawable", getPackageName());
         android.graphics.drawable.Drawable drawable = id == 0
@@ -2849,7 +2962,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         tile.setBackground(pressable(CARD, CARD_PRESSED, dp(8)));
         tile.setClickable(true);
         tile.setOnClickListener(view -> {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             action.run();
         });
         android.widget.ImageView badge = iconView(icon, accent, dp(12));
@@ -2870,7 +2982,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         Button button = new Button(this);
         button.setText(label);
         android.graphics.drawable.Drawable railIcon = icon(iconName, MUTED);
-        railIcon.setBounds(0, 0, dp(18), dp(18));
+        int railSize = currentTheme != null && currentTheme.sprite != null ? dp(30) : dp(18);
+        railIcon.setBounds(0, 0, railSize, railSize);
         button.setCompoundDrawablesRelative(railIcon, null, null, null);
         button.setCompoundDrawablePadding(dp(10));
         setTextSize(button, 11);
@@ -2899,6 +3012,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void selectPage(int page) {
+        pageChanged = pageChanged || page != currentPage;
         currentPage = page;
         companionStatus.setText("");
         pagesFlipper.setDisplayedChild(page);
@@ -4367,12 +4481,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent event) {
-        trackTwoFingerSwipe(event);
-        return super.dispatchTouchEvent(event);
-    }
-
     private void showFullscreenDialog(Dialog dialog) {
         dialog.show();
         Window window = dialog.getWindow();
@@ -4831,7 +4939,74 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        trackTwoFingerSwipe(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            touchDownX = event.getRawX();
+            touchDownY = event.getRawY();
+            pageChanged = false;
+        }
+        boolean handled = super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP && Math.hypot(event.getRawX() - touchDownX,
+                event.getRawY() - touchDownY) < dp(16)) {
+            View target = clickableAt(getWindow().getDecorView(), event.getRawX(), event.getRawY());
+            if (target != null) {
+                if (haptics) {
+                    target.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                }
+                if (soundsOn) {
+                    playUiSound(pageChanged);
+                }
+            }
+        }
+        return handled;
+    }
+
+    private void playUiSound(boolean page) {
+        if (uiSounds == null) {
+            uiSounds = new UiSounds(this);
+        }
+        if (page) {
+            uiSounds.page();
+        } else {
+            uiSounds.click();
+        }
+    }
+
+    // Deepest clickable view under the finger; trackpads, sliders and text fields stay silent.
+    private View clickableAt(View view, float rawX, float rawY) {
+        if (view.getVisibility() != View.VISIBLE) {
+            return null;
+        }
+        int[] location = new int[2];
+        view.getLocationOnScreen(location);
+        if (rawX < location[0] || rawX > location[0] + view.getWidth()
+                || rawY < location[1] || rawY > location[1] + view.getHeight()) {
+            return null;
+        }
+        if (view instanceof TrackpadView || view instanceof SeekBar
+                || view instanceof android.widget.EditText) {
+            return null;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int index = group.getChildCount() - 1; index >= 0; index--) {
+                View found = clickableAt(group.getChildAt(index), rawX, rawY);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return view.isClickable() && view.hasOnClickListeners() ? view : null;
+    }
+
+    @Override
     protected void onDestroy() {
+        if (uiSounds != null) {
+            uiSounds.release();
+            uiSounds = null;
+        }
         try {
             unregisterReceiver(installReceiver);
         } catch (IllegalArgumentException ignored) {

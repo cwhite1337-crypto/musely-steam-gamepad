@@ -1,0 +1,13 @@
+{
+  "id": "forest",
+  "name": "Forest",
+  "group": "COLORS",
+  "order": 3,
+  "colors": {
+    "bgDeep": "#0E1712",
+    "bg": "#14221A",
+    "card": "#1E3326",
+    "accent": "#5FD38D",
+    "text": "#D5E8DA"
+  }
+}

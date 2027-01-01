@@ -17,7 +17,7 @@ import java.util.List;
  */
 final class Theme {
     static final String DEFAULT_ID = "steam";
-    static final List<Theme> ALL;
+    static List<Theme> ALL = Collections.emptyList();
 
     final String id;
     final String name;
@@ -29,9 +29,13 @@ final class Theme {
     final int text;
     final int[] spriteColors;
     final String[] sprite;
+    final int order;
+    final String iconsAsset;
+    final java.io.File iconsFile;
 
     private Theme(String id, String name, String group, int bgDeep, int bg, int card, int accent,
-            int text, int[] spriteColors, String[] sprite) {
+            int text, int[] spriteColors, String[] sprite, int order, String iconsAsset,
+            java.io.File iconsFile) {
         this.id = id;
         this.name = name;
         this.group = group;
@@ -42,6 +46,9 @@ final class Theme {
         this.text = text;
         this.spriteColors = spriteColors;
         this.sprite = sprite;
+        this.order = order;
+        this.iconsAsset = iconsAsset;
+        this.iconsFile = iconsFile;
     }
 
     int cardPressed() {
@@ -72,181 +79,114 @@ final class Theme {
         return ALL.get(0);
     }
 
+    /** Loads built-in themes from assets/themes and community test themes from app storage. */
+    static synchronized void init(android.content.Context context) {
+        List<Theme> list = new ArrayList<>();
+        try {
+            String[] dirs = context.getAssets().list("themes");
+            for (String dir : dirs == null ? new String[0] : dirs) {
+                Theme theme = parse(readAsset(context, "themes/" + dir + "/theme.json"),
+                        "themes/" + dir + "/icons.txt", null);
+                if (theme != null) {
+                    list.add(theme);
+                }
+            }
+        } catch (java.io.IOException ignored) {
+            // Falls through to the built-in fallback below.
+        }
+        // Drop-in themes: <app files>/themes/<id>/theme.json (+ icons.txt) for testing on a phone.
+        java.io.File root = context.getExternalFilesDir("themes");
+        java.io.File[] folders = root == null ? null : root.listFiles();
+        if (folders != null) {
+            for (java.io.File folder : folders) {
+                java.io.File json = new java.io.File(folder, "theme.json");
+                try (java.io.InputStream in = new java.io.FileInputStream(json)) {
+                    Theme theme = parse(readAll(in), null, new java.io.File(folder, "icons.txt"));
+                    if (theme != null) {
+                        list.removeIf(existing -> existing.id.equals(theme.id));
+                        list.add(theme);
+                    }
+                } catch (java.io.IOException | RuntimeException ignored) {
+                    // A broken drop-in theme is skipped, never fatal.
+                }
+            }
+        }
+        if (list.isEmpty()) {
+            list.add(new Theme("steam", "Steam Blue", "COLORS", c(0x171A21), c(0x1B2838),
+                    c(0x223144), c(0x66C0F4), c(0xC7D5E0), null, null, 0, null, null));
+        }
+        Collections.sort(list, (x, y) -> {
+            int byGroup = Integer.compare(x.group.equals("COLORS") ? 0 : 1,
+                    y.group.equals("COLORS") ? 0 : 1);
+            if (byGroup != 0) {
+                return byGroup;
+            }
+            return x.order != y.order ? Integer.compare(x.order, y.order)
+                    : x.name.compareToIgnoreCase(y.name);
+        });
+        ALL = Collections.unmodifiableList(list);
+    }
+
     private static int c(int rgb) {
         return 0xFF000000 | rgb;
     }
 
-    private static Theme color(String id, String name, int bgDeep, int bg, int card, int accent,
-            int text) {
-        return new Theme(id, name, "COLORS", c(bgDeep), c(bg), c(card), c(accent), c(text), null,
-                null);
-    }
-
-    private static Theme game(String id, String name, int bgDeep, int bg, int card, int accent,
-            int text, int[] sprite, String[] art) {
-        int[] colors = new int[sprite.length];
-        for (int i = 0; i < sprite.length; i++) {
-            colors[i] = c(sprite[i]);
+    private static String readAsset(android.content.Context context, String path)
+            throws java.io.IOException {
+        try (java.io.InputStream in = context.getAssets().open(path)) {
+            return readAll(in);
         }
-        return new Theme(id, name, "GAMES", c(bgDeep), c(bg), c(card), c(accent), c(text), colors,
-                art);
     }
 
-    static {
-        List<Theme> list = new ArrayList<>();
-        list.add(color("steam", "Steam Blue", 0x171A21, 0x1B2838, 0x223144, 0x66C0F4, 0xC7D5E0));
-        list.add(color("midnight", "Midnight", 0x000000, 0x0A0A0A, 0x161616, 0x5EA1FF, 0xE6E6E6));
-        list.add(color("ember", "Ember", 0x1A1210, 0x241815, 0x33221D, 0xFF7A3D, 0xF1DED3));
-        list.add(color("forest", "Forest", 0x0E1712, 0x14221A, 0x1E3326, 0x5FD38D, 0xD5E8DA));
-        list.add(color("violet", "Violet", 0x14111F, 0x1C1830, 0x2A2445, 0xB084FF, 0xE2DCF5));
+    private static String readAll(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            out.write(buffer, 0, n);
+        }
+        return out.toString("UTF-8");
+    }
 
-        // Sprite colour slots: 1, 2, 3 and 4 in the art strings below.
-        list.add(game("halo", "Halo", 0x0C1418, 0x14232A, 0x1F3640, 0x9AD14B, 0xDCE8D0,
-                new int[] {0x6F8F3A, 0xC9A227, 0xFFC83D, 0x2B3B22},
-                new String[] {
-                    "..111111..",
-                    ".11111111.",
-                    "1111111111",
-                    "1133333311",
-                    "1333333331",
-                    "1333333331",
-                    "1133333311",
-                    ".11111111.",
-                    ".14111141.",
-                    "..44..44.."}));
-        list.add(game("pokemon", "Pokémon", 0x141A2E, 0x1D2646, 0x2A3560, 0xFFCB05, 0xF0F2FA,
-                new int[] {0xFFCB05, 0xE3350D, 0x3B5CA8, 0x2A2A2A},
-                new String[] {
-                    "......111.",
-                    ".....111..",
-                    "....111...",
-                    "...111111.",
-                    "......111.",
-                    ".....111..",
-                    "....11....",
-                    "...11.....",
-                    "..11......",
-                    "..1......."}));
-        list.add(game("creed", "Assassin's Creed", 0x0D0D0F, 0x17181C, 0x25262C, 0xE03A3E,
-                0xEDEDED,
-                new int[] {0xE8E8E8, 0xE03A3E, 0x9A9A9A, 0x1A1A1A},
-                new String[] {
-                    "...1111...",
-                    "..111111..",
-                    ".11111111.",
-                    ".11444411.",
-                    "1144444411",
-                    "1144444411",
-                    "1114444111",
-                    "1111441111",
-                    "1111221111",
-                    ".11122111."}));
-        list.add(game("witcher", "The Witcher", 0x101112, 0x1A1C1E, 0x2A2D30, 0xE0B040, 0xE4E4E0,
-                new int[] {0xC8CDD2, 0xE0B040, 0x7C838A, 0x3A3E42},
-                new String[] {
-                    ".......11.",
-                    "......11..",
-                    ".....11...",
-                    "....11....",
-                    ".2.11.....",
-                    "..211.....",
-                    "...22.....",
-                    "..2.22....",
-                    ".2...2....",
-                    "2........."}));
-        list.add(game("gundam", "Gundam", 0x0E1424, 0x15203A, 0x20305A, 0x4A86FF, 0xE8EEFA,
-                new int[] {0xF2F2F2, 0xE5323B, 0xF5C518, 0x4A86FF},
-                new String[] {
-                    "2........2",
-                    ".2......2.",
-                    "..2....2..",
-                    "...2..2...",
-                    "..111111..",
-                    ".11111111.",
-                    ".11433411.",
-                    ".11111111.",
-                    "..131131..",
-                    "...1111..."}));
-        list.add(game("fortnite", "Fortnite", 0x130A2A, 0x1C1140, 0x2B1C5E, 0xA66BFF, 0xF0E8FF,
-                new int[] {0xA66BFF, 0x28D7FF, 0xFFE14A, 0x1C1140},
-                new String[] {
-                    "..222222..",
-                    ".22222222.",
-                    "2222222222",
-                    "..........",
-                    ".....3....",
-                    ".....3....",
-                    ".....3....",
-                    ".....3....",
-                    ".....3....",
-                    "....333..."}));
-        list.add(game("expedition", "Expedition 33", 0x0F1620, 0x18232F, 0x253445, 0xE8C77A,
-                0xF0E6D2,
-                new int[] {0xE8C77A, 0x6E8FB8, 0xF7EFE0, 0x2B3A4D},
-                new String[] {
-                    "....11....",
-                    "..11111.1.",
-                    ".1111111..",
-                    "111333111.",
-                    "113333311.",
-                    "111333111.",
-                    ".1111111..",
-                    "..1111.1..",
-                    "....22....",
-                    "....22...."}));
-        list.add(game("hyrule", "Hyrule", 0x0C171A, 0x12252A, 0x1D3A40, 0x4DD7E8, 0xE4F2F0,
-                new int[] {0x4DD7E8, 0xE8D9A8, 0x9AF0F8, 0x16494F},
-                new String[] {
-                    "....11....",
-                    "...1331...",
-                    "..133331..",
-                    ".13333331.",
-                    "1333333331",
-                    ".13333331.",
-                    "..133331..",
-                    "...1331...",
-                    "....11....",
-                    ".........."}));
-        list.add(game("neon", "Neon City", 0x0A0A12, 0x12121E, 0x1E1E30, 0xFCEE0A, 0xF4F4F4,
-                new int[] {0xFCEE0A, 0x00F0FF, 0xFF2A6D, 0x1E1E30},
-                new String[] {
-                    "..........",
-                    ".......1..",
-                    "..1....1..",
-                    "..1.11.1.2",
-                    ".11.11.1.2",
-                    ".11.11.112",
-                    ".11.11.112",
-                    "311.11.112",
-                    "311.11.112",
-                    "3333333333"}));
-        list.add(game("elden", "Elden Ring", 0x0A0907, 0x15120D, 0x241F16, 0xD8B25A, 0xE8DCC0,
-                new int[] {0xD8B25A, 0x8A6E2F, 0xF3DC9A, 0x15120D},
-                new String[] {
-                    "...1111...",
-                    "..113311..",
-                    ".11....11.",
-                    "11......11",
-                    "13......31",
-                    "13......31",
-                    "11......11",
-                    ".11....11.",
-                    "..112211..",
-                    "...1111..."}));
-        list.add(game("blocks", "Blocks", 0x1A1410, 0x2A211A, 0x3B2F25, 0x5DBB3B, 0xEDE6DC,
-                new int[] {0x5DBB3B, 0x8B5A2B, 0x8B8B8B, 0x3E7A25},
-                new String[] {
-                    "..444444..",
-                    ".41111114.",
-                    "4111111114",
-                    "4444444444",
-                    "4222222224",
-                    "4222222224",
-                    "4222332224",
-                    "4222222224",
-                    ".42222224.",
-                    "..444444.."}));
-        ALL = Collections.unmodifiableList(list);
+    private static int hex(String value) {
+        return c(Integer.parseInt(value.replace("#", ""), 16));
+    }
+
+    /** Parses theme.json; returns null when the theme is malformed. */
+    private static Theme parse(String json, String iconsAsset, java.io.File iconsFile) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            org.json.JSONObject col = o.getJSONObject("colors");
+            String id = o.getString("id");
+            if (!id.matches("[a-z0-9-]{1,32}")) {
+                return null;
+            }
+            int[] spriteColors = null;
+            String[] art = null;
+            org.json.JSONObject sprite = o.optJSONObject("sprite");
+            if (sprite != null) {
+                org.json.JSONArray cs = sprite.getJSONArray("colors");
+                org.json.JSONArray rows = sprite.getJSONArray("art");
+                spriteColors = new int[cs.length()];
+                for (int i = 0; i < spriteColors.length; i++) {
+                    spriteColors[i] = hex(cs.getString(i));
+                }
+                art = new String[rows.length()];
+                for (int i = 0; i < art.length; i++) {
+                    art[i] = rows.getString(i);
+                }
+                if (spriteColors.length != 4 || art.length == 0) {
+                    return null;
+                }
+            }
+            return new Theme(id, o.getString("name"),
+                    sprite == null ? "COLORS" : "GAMES",
+                    hex(col.getString("bgDeep")), hex(col.getString("bg")),
+                    hex(col.getString("card")), hex(col.getString("accent")),
+                    hex(col.getString("text")), spriteColors, art, o.optInt("order", 1000),
+                    iconsAsset, iconsFile);
+        } catch (org.json.JSONException | NumberFormatException bad) {
+            return null;
+        }
     }
 
     /** Draws the theme sprite, optionally tiled across the whole drawable as a faint watermark. */
@@ -303,6 +243,108 @@ final class Theme {
 
         @Override
         public void setAlpha(int value) {
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** Loads the per-theme icon sprites from themes/<id>/icons.txt ("@name" then rows). */
+    static java.util.Map<String, String[]> loadIcons(android.content.Context context, Theme theme) {
+        java.util.Map<String, String[]> icons = new java.util.HashMap<>();
+        if (theme == null || theme.sprite == null) {
+            return icons;
+        }
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(theme.iconsFile != null
+                        ? new java.io.FileInputStream(theme.iconsFile)
+                        : context.getAssets().open(theme.iconsAsset), "UTF-8"))) {
+            String name = null;
+            List<String> rows = new ArrayList<>();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("@") || line.isEmpty() || line.startsWith("#")) {
+                    if (name != null && !rows.isEmpty()) {
+                        icons.put(name, rows.toArray(new String[0]));
+                        rows.clear();
+                    }
+                    name = line.startsWith("@") ? line.substring(1) : null;
+                } else if (name != null) {
+                    rows.add(line);
+                }
+            }
+            if (name != null && !rows.isEmpty()) {
+                icons.put(name, rows.toArray(new String[0]));
+            }
+        } catch (java.io.IOException missing) {
+            // A theme without an icon file keeps the standard line icons.
+        }
+        return icons;
+    }
+
+    /** Draws one icon sprite scaled to whole pixels and centred in its bounds. */
+    static final class IconDrawable extends Drawable {
+        private final String[] rows;
+        private final int[] palette = new int[9];
+        private final Paint paint = new Paint();
+        private int alpha = 255;
+
+        IconDrawable(Theme theme, String[] rows) {
+            this.rows = rows;
+            paint.setAntiAlias(false);
+            System.arraycopy(theme.spriteColors, 0, palette, 0, 4);
+            palette[4] = mix(palette[0], Color.WHITE, 0.38f);
+            palette[5] = mix(palette[0], Color.BLACK, 0.35f);
+            palette[6] = mix(palette[1], Color.WHITE, 0.38f);
+            palette[7] = mix(palette[1], Color.BLACK, 0.35f);
+            palette[8] = Color.rgb(245, 250, 235);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            int cols = 0;
+            for (String row : rows) {
+                cols = Math.max(cols, row.length());
+            }
+            int cell = Math.max(1, Math.min(getBounds().width() / cols,
+                    getBounds().height() / rows.length));
+            int left = getBounds().left + (getBounds().width() - cols * cell) / 2;
+            int top = getBounds().top + (getBounds().height() - rows.length * cell) / 2;
+            for (int y = 0; y < rows.length; y++) {
+                for (int x = 0; x < rows[y].length(); x++) {
+                    char slot = rows[y].charAt(x);
+                    if (slot < '1' || slot > '9') {
+                        continue;
+                    }
+                    paint.setColor(palette[slot - '1']);
+                    paint.setAlpha(alpha);
+                    canvas.drawRect(left + x * cell, top + y * cell,
+                            left + (x + 1) * cell, top + (y + 1) * cell, paint);
+                }
+            }
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return -1;
+        }
+
+        @Override
+        public void setTint(int color) {
+            alpha = color == Color.WHITE ? 255 : 130;
+            invalidateSelf();
+        }
+
+        @Override
+        public void setAlpha(int value) {
+            alpha = value;
         }
 
         @Override

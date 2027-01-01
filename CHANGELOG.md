@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Hand-drawn Witcher theme icons.
+- Gameplay screen: new GYRO on/off tile (saved, and kept in sync with the footer pill and Options), plus a Steam Controller-style layout: a large centred STEAM button on top, the other keys in a compact grid, and a slimmer header with a small EXIT button.
+- Settings > About: a link for game developers to submit map data to the [musely-map-packs](https://github.com/cwhite1337-crypto/musely-map-packs) repo.
+- Haptic tap on every button and short interface sounds for clicks and page changes (Options > Interface sounds). The sounds are generated in the app, not Valve's own Steam sounds.
+- Themed pixel-art icons (24x24, with outline and shading) for the side tabs and gameplay buttons in all 11 game themes.
+- Theme dev kit: themes are now plain files (`assets/themes/<id>/theme.json` + `icons.txt`) instead of Java code. `tools/theme_kit.py` scaffolds, checks, previews and pushes themes to a phone, and CI validates every theme. See [docs/themes.md](docs/themes.md). Drop-in test themes load from the app's `files/themes` folder.
+
 ## 0.2.5
 
 - Encrypted transport: the API now runs over HTTPS (port 38131) with a certificate the phone pins, and controller/motion packets are AES-256-GCM encrypted with replay protection. Measured overhead is well under a millisecond. Phones must pair again.

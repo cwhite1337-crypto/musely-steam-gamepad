@@ -1,0 +1,13 @@
+{
+  "id": "violet",
+  "name": "Violet",
+  "group": "COLORS",
+  "order": 4,
+  "colors": {
+    "bgDeep": "#14111F",
+    "bg": "#1C1830",
+    "card": "#2A2445",
+    "accent": "#B084FF",
+    "text": "#E2DCF5"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "midnight",
+  "name": "Midnight",
+  "group": "COLORS",
+  "order": 1,
+  "colors": {
+    "bgDeep": "#000000",
+    "bg": "#0A0A0A",
+    "card": "#161616",
+    "accent": "#5EA1FF",
+    "text": "#E6E6E6"
+  }
+}

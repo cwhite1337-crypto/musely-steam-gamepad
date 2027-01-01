@@ -7,7 +7,8 @@
     <a href="https://github.com/cwhite1337-crypto/musely-steam-gamepad/releases">Downloads</a> ·
     <a href="docs/quickstart.md">Quickstart</a> ·
     <a href="docs/security.md">Security</a> ·
-    <a href="docs/controllers.md">Controllers</a>
+    <a href="docs/controllers.md">Controllers</a> ·
+    <a href="docs/themes.md">Make a theme</a>
   </p>
 </div>
 

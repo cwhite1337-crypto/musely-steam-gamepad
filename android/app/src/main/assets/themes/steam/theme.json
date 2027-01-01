@@ -1,0 +1,13 @@
+{
+  "id": "steam",
+  "name": "Steam Blue",
+  "group": "COLORS",
+  "order": 0,
+  "colors": {
+    "bgDeep": "#171A21",
+    "bg": "#1B2838",
+    "card": "#223144",
+    "accent": "#66C0F4",
+    "text": "#C7D5E0"
+  }
+}

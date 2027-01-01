@@ -1,0 +1,13 @@
+{
+  "id": "ember",
+  "name": "Ember",
+  "group": "COLORS",
+  "order": 2,
+  "colors": {
+    "bgDeep": "#1A1210",
+    "bg": "#241815",
+    "card": "#33221D",
+    "accent": "#FF7A3D",
+    "text": "#F1DED3"
+  }
+}
