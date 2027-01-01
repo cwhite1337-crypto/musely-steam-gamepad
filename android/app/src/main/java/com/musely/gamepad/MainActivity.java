@@ -2,6 +2,7 @@ package com.musely.gamepad;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -95,6 +96,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private TextView connPill;
     private TextView padPill;
     private TextView gyroPill;
+    private TextView batteryPill;
     private TextView controllerState;
     private NotesStore notesStore;
     private String notesGame = "";
@@ -139,7 +141,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     // Rail sections, each listing the flipper pages shown as tabs above the content.
     private static final int[][] SECTIONS = {{0}, {1, 8, 7}, {2, 10}, {3, 4}, {5, 6, 11}};
     private static final String[] PAGE_NAMES = {"Home", "Games", "Friends", "Notes", "Timer",
-            "Controller", "Performance", "Gallery", "Options", "Achievements", "Messages", "Power"};
+            "Controller", "Performance", "Gallery", "Achievements", "Options", "Messages", "Power"};
     private final Button[] sectionTabs = new Button[SECTIONS.length];
     private final int[] sectionLast = new int[SECTIONS.length];
     private int currentPage;
@@ -316,7 +318,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         });
         form.addView(pair, formButtonParams());
 
-        if (!getPreferences(MODE_PRIVATE).getString("bridge_token", "").isEmpty()) {
+        if (!senderTokenMissing()) {
             Button connect = new Button(this);
             connect.setText("CONNECT TO SAVED BRIDGE");
             styleSecondaryButton(connect);
@@ -332,10 +334,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         root.setFocusableInTouchMode(true);
         root.requestFocus();
-        String savedToken = getPreferences(MODE_PRIVATE).getString("bridge_token", "");
         String savedHost = getPreferences(MODE_PRIVATE).getString("bridge_host", "");
         host.setText(savedHost);
-        sender.setToken(savedToken);
+        applySavedPairing();
         return root;
     }
 
@@ -411,6 +412,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         header.addView(profile, profileParams);
         padPill = pill();
         gyroPill = pill();
+        batteryPill = pill();
         connPill = pill();
         Button play = new Button(this);
         play.setText("GAMEPLAY");
@@ -484,6 +486,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         footer.setBackgroundColor(BG_DEEP);
         footer.setPadding(0, 0, dp(14), 0);
         footer.addView(companionStatus, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        footer.addView(batteryPill, pillParams());
         footer.addView(padPill, pillParams());
         footer.addView(gyroPill, pillParams());
         footer.addView(connPill, pillParams());
@@ -581,6 +584,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         setPill(connPill, bridgeReachable ? "● BRIDGE" : "● OFFLINE", bridgeReachable);
         setPill(padPill, pad ? "● " + controllerPillName() : "○ NO PAD", pad);
         setPill(gyroPill, gyro ? "● GYRO" : "○ NO GYRO", gyro);
+        refreshBatteryPill();
         if (controllerState != null) {
             controllerState.setText(
                     (pad ? "● " + controllerNames() : "○ No controller detected")
@@ -589,6 +593,26 @@ public final class MainActivity extends Activity implements SensorEventListener 
                             + "\n" + (bridgeReachable ? "● Bridge " : "○ Bridge unreachable ")
                             + bridgeHost());
         }
+    }
+
+    private void refreshBatteryPill() {
+        Intent battery = registerReceiver(null,
+                new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (battery == null || batteryPill == null) {
+            return;
+        }
+        int level = battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        if (level < 0 || scale <= 0) {
+            return;
+        }
+        int percent = Math.round(level * 100f / scale);
+        int status = battery.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+        boolean charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+        batteryPill.setText((charging ? "⚡ " : "▮ ") + percent + "%");
+        batteryPill.setTextColor(charging || percent >= 30 ? GOOD
+                : percent >= 15 ? Color.rgb(245, 190, 90) : BAD);
     }
 
     private void setPill(TextView pill, String label, boolean good) {
@@ -624,7 +648,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                         "http://" + bridge + ":38129/api/session", "GET", null, 2500),
                         java.nio.charset.StandardCharsets.UTF_8));
                 reachable = true;
-                name = session.optString("name", "");
+                name = session.optBoolean("running", true) ? session.optString("name", "") : "";
                 appId = session.optString("app_id", "");
             } catch (Exception error) {
                 // Offline or unpaired; the pill reports it.
@@ -2876,6 +2900,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private void selectPage(int page) {
         currentPage = page;
+        companionStatus.setText("");
         pagesFlipper.setDisplayedChild(page);
         int section = sectionOf(page);
         if (section >= 0) {
@@ -3288,7 +3313,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private HttpURLConnection openBridge(String url, String method, int readTimeoutMs)
             throws java.io.IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection connection = BridgeTls.open(url,
+                getPreferences(MODE_PRIVATE).getString("bridge_pin", ""));
         connection.setRequestMethod(method);
         connection.setConnectTimeout(3000);
         connection.setReadTimeout(readTimeoutMs);
@@ -4342,8 +4368,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         status.setText("Pairing...");
         new Thread(() -> {
             try {
-                HttpURLConnection connection = (HttpURLConnection) new URL(
-                        "http://" + bridgeHost + ":38129/api/pair").openConnection();
+                // No pin yet: the certificate seen now becomes the pin once the code is accepted.
+                HttpURLConnection connection = BridgeTls.open(
+                        "http://" + bridgeHost + ":38129/api/pair", "");
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(8000);
                 connection.setRequestMethod("POST");
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
@@ -4356,13 +4385,21 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(connection.getInputStream()))) {
                     String response = reader.readLine();
-                    String token = new JSONObject(response).getString("token");
+                    JSONObject reply = new JSONObject(response);
+                    String token = reply.getString("token");
+                    String pin = BridgeTls.lastSeenFingerprint();
+                    if (pin.isEmpty()) {
+                        throw new java.io.IOException("No certificate from bridge");
+                    }
                     getPreferences(MODE_PRIVATE).edit()
                             .putString("bridge_host", bridgeHost)
                             .putString("bridge_token", token)
+                            .putString("bridge_pin", pin)
+                            .putString("udp_key_id", reply.getString("key_id"))
+                            .putString("udp_key", reply.getString("udp_key"))
                             .apply();
                     runOnUiThread(() -> {
-                        sender.setToken(token);
+                        applySavedPairing();
                         status.setText("Paired with bridge");
                         connectBridge();
                     });
@@ -4420,8 +4457,27 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
+    // Pairings made before encryption have a token but no pin or packet key, so they must be redone.
     private boolean senderTokenMissing() {
-        return getPreferences(MODE_PRIVATE).getString("bridge_token", "").isEmpty();
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        return saved.getString("bridge_token", "").isEmpty()
+                || saved.getString("bridge_pin", "").isEmpty()
+                || saved.getString("udp_key", "").isEmpty();
+    }
+
+    private void applySavedPairing() {
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        if (senderTokenMissing()) {
+            boolean legacy = !saved.getString("bridge_token", "").isEmpty();
+            if (legacy && status != null) {
+                status.setText("Pair again to switch to the encrypted connection");
+            }
+            saved.edit().remove("bridge_token").remove("bridge_pin")
+                    .remove("udp_key_id").remove("udp_key").apply();
+            sender.setKey(null, null);
+            return;
+        }
+        sender.setKey(saved.getString("udp_key_id", ""), saved.getString("udp_key", ""));
     }
 
     @Override

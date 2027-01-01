@@ -8,7 +8,7 @@ INSTALL_DIR="${HOME}/.local/share/musely-gamepad"
 STATE_DIR="${HOME}/.local/state/musely"
 VENV="${INSTALL_DIR}/.venv"
 PORTS_UDP=(38127 38130)
-PORTS_TCP=(38128 38129)
+PORTS_TCP=(38128 38129 38131)
 PRIVATE_NETS=(192.168.0.0/16 10.0.0.0/8 172.16.0.0/12)
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -45,7 +45,7 @@ install_packages() {
     debian)
       sudo apt-get update
       sudo apt-get install -y ca-certificates procps python3 python3-pip python3-venv
-      sudo apt-get install -y python3-gi gir1.2-gtk-3.0 wtype xdotool ffmpeg ||
+      sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 wtype xdotool ffmpeg ||
         warn "some optional packages were not installed"
       ;;
     arch)
@@ -100,6 +100,9 @@ PYTHON="$VENV/bin/python"
 LOG="$STATE_DIR/bridge.log"
 PIDFILE="$STATE_DIR/bridge.pid"
 mkdir -p "$STATE_DIR"
+# Autostart, the user service and the installer may all launch this; only one may run.
+exec 9>"$STATE_DIR/launcher.lock"
+flock -n 9 || exit 0
 steam_running() { pgrep -u "\$USER" -x steam >/dev/null 2>&1 || pgrep -u "\$USER" -f "steamwebhelper|steamrt64/steam" >/dev/null 2>&1; }
 while true; do
   if steam_running; then
@@ -139,7 +142,7 @@ Description=Musely Steam bridge
 
 [Service]
 ExecStart=${HOME}/.local/bin/musely-steam-bridge
-Restart=always
+Restart=on-failure
 
 [Install]
 WantedBy=default.target
@@ -187,7 +190,7 @@ open_firewall() {
   fi
 }
 say "Opening LAN ports 38127-38130"
-open_firewall || warn "firewall setup failed; open UDP 38127/38130 and TCP 38128/38129 for your LAN"
+open_firewall || warn "firewall setup failed; open UDP 38127/38130 and TCP 38128/38129/38131 for your LAN"
 fi
 
 if [[ "${MUSELY_UPDATE:-0}" == "1" && -f "$STATE_DIR/bridge.pid" ]]; then

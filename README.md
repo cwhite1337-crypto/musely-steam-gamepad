@@ -28,6 +28,7 @@ alt-tab for, and doubles as the controller.
 - **Companion screen.** Your Steam profile, the game you are playing, your library, notes, a timer, and performance graphs.
 - **Wi-Fi controller.** Plug a gamepad into the phone (USB or Bluetooth) or use the on-screen controls. The PC sees a virtual Xbox controller, with gyro.
 - **Gameplay mode.** Full-screen controls with a trackpad, keyboard, macro tiles, a Steam overlay toggle and a live performance strip.
+- **Desktop tray icon.** Shows the pairing code and lets you assign paired phones to Player 1-4.
 - **Works with any controller** Android supports, not one specific model.
 
 ## Screenshots
@@ -45,6 +46,8 @@ alt-tab for, and doubles as the controller.
 | <img src="docs/images/controller.png" width="420"> | <img src="docs/images/friends.png" width="420"> |
 | **Options, updates and themes** | **On-screen keyboard** |
 | <img src="docs/images/options.png" width="420"> | <img src="docs/images/keyboard.png" width="420"> |
+| **PC power** | |
+| <img src="docs/images/power.png" width="420"> | |
 
 Names and avatars in these screenshots are masked.
 

@@ -32,7 +32,7 @@ class BridgeTestCase(unittest.TestCase):
         )
         handler = type(
             "TestHandler", (daemon.BridgeHttpHandler,),
-            {"store": self.store, "config": config},
+            {"store": self.store, "config": config, "secure_transport": True},
         )
         self.server = daemon.LocalHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -153,6 +153,43 @@ class PairingTests(BridgeTestCase):
         self.assertNotEqual(self.store.code, original)
 
 
+class PlayerSlotTests(BridgeTestCase):
+    def pair_two(self):
+        for name in ("phone", "tablet"):
+            self.store.pair(self.store.code, name)
+        return self.store.devices()
+
+    def test_devices_get_the_next_free_player(self) -> None:
+        self.assertEqual([d["player"] for d in self.pair_two()], [1, 2])
+
+    def test_player_can_be_changed_but_only_to_1_to_4(self) -> None:
+        devices = self.pair_two()
+        self.assertTrue(self.store.set_player(devices[0]["id"], 4))
+        self.assertEqual(self.store.player_for(devices[0]["id"]), 4)
+        self.assertFalse(self.store.set_player(devices[0]["id"], 5))
+        self.assertFalse(self.store.set_player("unknown", 2))
+
+    def test_local_api_sets_player_and_rejects_bad_input(self) -> None:
+        device = self.pair_two()[1]
+        self.assertEqual(self.request(
+            "POST", "/api/devices/player", {"id": device["id"], "player": 3})[0], 200)
+        self.assertEqual(self.store.player_for(device["id"]), 3)
+        self.assertEqual(self.request(
+            "POST", "/api/devices/player", {"id": device["id"], "player": "2"})[0], 400)
+
+    def test_each_player_drives_its_own_pad(self) -> None:
+        devices = self.pair_two()
+        config = daemon.BridgeConfig("127.0.0.1", 0, 0, "t", False, False)
+        first, made = mock.Mock(), []
+        protocol = daemon.PacketProtocol(
+            self.store, config, first, gamepad_factory=lambda: made.append(mock.Mock()) or made[-1])
+        self.assertIs(protocol._gamepad_for(devices[0]["id"]), first)
+        second = protocol._gamepad_for(devices[1]["id"])
+        self.assertIsNot(second, first)
+        self.assertIs(protocol._gamepad_for(devices[1]["id"]), second)
+        self.assertEqual(len(made), 1)
+
+
 class AuthorizationTests(BridgeTestCase):
     def test_info_exposes_pairing_code_only_to_local_requests(self) -> None:
         _, body = self.request("GET", "/api/info")
@@ -218,6 +255,19 @@ class ScreenshotTests(unittest.TestCase):
         self.assertEqual([command[0] for command in commands],
                          ["/bin/spectacle", "/bin/grim"])
         self.assertEqual(commands[1], ["/bin/grim", "/tmp/shot.png"])
+
+
+class CurrentSessionTests(unittest.TestCase):
+    def session(self, ps_output, manifests):
+        result = mock.Mock(stdout=ps_output)
+        with mock.patch.object(daemon.subprocess, "run", return_value=result), \
+                mock.patch.object(daemon.games, "steamapps_dirs", return_value=[]), \
+                mock.patch.object(daemon.games, "installed_games", return_value=manifests):
+            return daemon.current_session()
+
+    def test_proton_path_alone_is_not_a_running_game(self):
+        ps = "/home/u/.steam/steamapps/common/Proton 11.0/proton run"
+        self.assertFalse(self.session(ps, []).get("running"))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ from gi.repository import Gio, GLib, Gst
 from PIL import Image
 
 import auth
+import secure
 
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
@@ -424,8 +425,11 @@ def main() -> None:
     StreamHandler.replay = ReplayBuffer()
     StreamHandler.require_pairing = not args.allow_unpaired
     server = ThreadingHTTPServer((args.http_host, args.http_port), StreamHandler)
+    cert_file, key_file = secure.ensure_certificate()
+    server.socket = secure.server_context(cert_file, key_file).wrap_socket(
+        server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"Capture stream available at http://0.0.0.0:{args.http_port}/capture.mjpg")
+    print(f"Capture stream available at https://0.0.0.0:{args.http_port}/capture.mjpg")
 
     pipeline = start_pipeline(
         portal.open_pipewire(session_handle), node_id, frame, StreamHandler.replay

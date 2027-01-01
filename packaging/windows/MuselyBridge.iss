@@ -40,7 +40,7 @@ Name: "{userstartup}\Musely Bridge"; Filename: "{app}\MuselyBridge.exe"; Tasks: 
 [Run]
 Filename: "{tmp}\ViGEmBus_Setup.exe"; Parameters: "/passive /norestart"; StatusMsg: "Installing the virtual gamepad driver (ViGEmBus)..."; Flags: skipifdoesntexist waituntilterminated
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Musely Bridge UDP"" dir=in action=allow protocol=UDP localport=38127,38130 profile=private program=""{app}\MuselyBridge.exe"""; Flags: runhidden; Tasks: firewall
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Musely Bridge TCP"" dir=in action=allow protocol=TCP localport=38128,38129 profile=private program=""{app}\MuselyBridge.exe"""; Flags: runhidden; Tasks: firewall
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Musely Bridge TCP"" dir=in action=allow protocol=TCP localport=38128,38129,38131 profile=private program=""{app}\MuselyBridge.exe"""; Flags: runhidden; Tasks: firewall
 Filename: "{app}\MuselyBridge.exe"; Description: "Start Musely Bridge now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

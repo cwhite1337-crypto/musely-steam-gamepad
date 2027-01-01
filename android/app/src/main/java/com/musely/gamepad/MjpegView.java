@@ -21,10 +21,10 @@ final class MjpegView extends ImageView {
         setBackgroundColor(0xff000000);
     }
 
-    void start(String streamUrl, String token) {
+    void start(String streamUrl, String token, String pin) {
         stop();
         running = true;
-        reader = new Thread(() -> readStream(streamUrl, token), "mjpeg-reader");
+        reader = new Thread(() -> readStream(streamUrl, token, pin), "mjpeg-reader");
         reader.start();
     }
 
@@ -36,10 +36,10 @@ final class MjpegView extends ImageView {
         }
     }
 
-    private void readStream(String streamUrl, String token) {
+    private void readStream(String streamUrl, String token, String pin) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(streamUrl).openConnection();
+            connection = BridgeTls.open(streamUrl, pin);
             if (token != null && !token.isEmpty()) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
             }

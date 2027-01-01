@@ -16,8 +16,9 @@ The bridge prints a six-digit pairing code and exposes:
 | Service | Port | Purpose |
 | --- | ---: | --- |
 | UDP | 38127 | Paired controller and motion packets |
-| HTTP | 38129 | Discovery, pairing, and bridge information |
-| HTTP | 38128 | Captured-window MJPEG stream and instant replay |
+| HTTPS | 38131 | Encrypted API: pairing, games, friends, power, clips and updates |
+| HTTP | 38129 | Plain `GET /api/info` only (name, version, ports); every other request gets `426` |
+| HTTPS | 38128 | Captured-window MJPEG stream and instant replay (optional) |
 | UDP | 38130 | Dependency-free LAN discovery broadcast |
 
 When `zeroconf` is installed, the bridge advertises the mDNS service
@@ -28,7 +29,7 @@ find the bridge even when mDNS support is unavailable. The response includes
 the bridge name and ports but never the pairing code; the user types the code
 shown on the host.
 
-The default Musely ports (`38127/udp`, `38128/tcp`, and `38129/tcp`) are
+The default Musely ports (`38127/udp`, `38128/tcp`, `38129/tcp`, and `38131/tcp`) are
 independent of Sunshine/Moonlight's streaming ports, so both services can run
 on the same host. See [`remote-streaming.md`](remote-streaming.md) for capture
 selection and input-isolation guidance.

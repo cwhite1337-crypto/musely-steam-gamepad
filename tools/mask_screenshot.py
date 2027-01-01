@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT = "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf"
 PILL = (1400, 17, 1860, 150)
-ROW_TOPS = (397, 611, 825, 1039)
+ROW_TOPS = (503, 716, 931, 1143)
 ROW_LEFT, ROW_RIGHT, ROW_HEIGHT = 640, 2500, 195
 FAKE_FRIENDS = ("Friend One", "Friend Two", "Friend Three", "Friend Four")
 

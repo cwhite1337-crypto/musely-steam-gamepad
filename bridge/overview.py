@@ -113,10 +113,13 @@ def overview(app_id: str) -> dict[str, Any] | None:
     if not app_id.isdigit():
         return None
     stats = _apps().get(app_id, {})
+    session = session_seconds(app_id)
+    # Steam only records playtime when the game closes, so never report less than the live session.
+    playtime = max(stats.get("playtime", 0), (session or 0) // 60)
     return {
         "app_id": app_id,
-        "session_seconds": session_seconds(app_id),
-        "playtime_minutes": stats.get("playtime", 0),
+        "session_seconds": session,
+        "playtime_minutes": playtime,
         "last_played": stats.get("last_played", 0),
         "news": news(app_id),
     }

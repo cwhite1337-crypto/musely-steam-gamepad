@@ -25,11 +25,32 @@ What we try to prevent:
 
 What we do **not** protect against:
 
-- Someone who can capture your Wi-Fi traffic. The API is plain HTTP, so a paired
-  device's token can be sniffed and replayed. Treat the token like a password
-  sent in the clear on your LAN.
+- An attacker who is already in the middle of the network at the exact moment you
+  pair for the first time. The phone pins the bridge's certificate on first
+  pairing (trust on first use), so pair on a network you trust. Later
+  connections reject any other certificate.
 - Malware already running as you on the host.
 - A malicious or compromised GitHub release (see [Updates](#updates)).
+
+## Encryption
+
+- **API (TCP 38131):** HTTPS with TLS 1.2+ and a self-signed P-256 certificate
+  the bridge creates on first run (`~/.config/musely-gamepad/tls/`, key mode
+  0600). The phone pins the certificate's SHA-256 fingerprint when pairing and
+  refuses any other. Port 38129 only answers `GET /api/info`; everything else,
+  including pairing, gets `426` unless the request comes from the PC itself.
+- **Input (UDP 38127):** every packet is AES-256-GCM encrypted and
+  authenticated with a random per-device key handed out over the pinned TLS
+  connection. The header carries a key id and a 64-bit counter; a sliding
+  window rejects replays and the highest counter is saved every few seconds so
+  a restart does not reopen it. Tampered, unknown-key and plaintext packets
+  are dropped.
+- **Older pairings** made before this existed were sent in the clear, so they
+  are retired and each device pairs again.
+- **Older clients** (Deck GTK client, Decky plugin, iOS source) do not speak
+  this yet. `--allow-legacy-plaintext` re-enables unencrypted input and API
+  access for them; anyone on your LAN can then read that traffic.
+- Discovery (UDP 38130) and `/api/info` stay unencrypted and contain no secrets.
 
 ## How pairing works
 
@@ -54,7 +75,7 @@ Ports: TCP **38129** (HTTP API), UDP **38127** (input), UDP **38130**
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/info` | Bridge name, version, ports, feature flags. The pairing code is included **only for loopback requests**. |
+| `GET /api/info` (plain HTTP 38129 or HTTPS) | Bridge name, version, ports, feature flags. The pairing code is included **only for loopback requests**. |
 | `POST /api/pair` | Exchanges a correct pairing code for a token. Rate limited, code rotates after repeated failures. |
 | UDP 38130 discovery | Answers "who is a Musely bridge?" with its name and ports. |
 
@@ -89,8 +110,9 @@ token. This is covered by tests (`AuthRequiredTests` in `bridge/test_daemon.py`)
 ### Screen capture (optional, port 38128)
 
 `bridge/capture_server.py` streams a captured window and serves instant replay
-clips. It checks the token before serving anything, but the stream itself is
-unencrypted. It is not started by the installers; you start it deliberately.
+clips. It checks the token before serving anything and uses the same TLS
+certificate as the API. It is not started by the installers; you start it
+deliberately.
 
 ## In-app Steam chat is experimental and off by default
 

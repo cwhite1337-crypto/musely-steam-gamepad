@@ -350,6 +350,15 @@ class VirtualKeyboard:
             self._device = None
 
 
+def create_gamepad() -> VirtualGamepad:
+    """One more virtual controller, for the second to fourth player."""
+    if sys.platform == "win32":
+        import windows_input
+
+        return VirtualGamepad(windows_input.ViGEmDevice)
+    return VirtualGamepad()
+
+
 def create_virtual_devices() -> tuple[VirtualGamepad, VirtualMouse, VirtualKeyboard]:
     """Build the platform's gamepad, mouse and keyboard outputs."""
     if sys.platform == "win32":

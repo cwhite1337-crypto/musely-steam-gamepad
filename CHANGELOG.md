@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Encrypted transport: the API now runs over HTTPS (port 38131) with a certificate the phone pins, and controller/motion packets are AES-256-GCM encrypted with replay protection. Measured overhead is well under a millisecond. Phones must pair again.
+- Battery percentage pill (with a charging indicator) in the status bar.
+- Linux tray icon: shows and copies the pairing code, and assigns paired phones to Player 1-4 (each gets its own virtual controller). Needs `gir1.2-ayatanaappindicator3-0.1`.
+- Fixed "Playing Proton"/"Playing Steam" shown when no game is running.
+- Fixed the Achievements and Options tab labels being swapped, and a stale footer message.
+- Fixed a bridge crash at startup (zeroconf blocked the event loop), a double-launch race, and an empty log (the pairing code now appears in it).
+- Power: fallback chain for Sleep/Reboot; playtime no longer exceeds total.
+
 ## 0.2.4
 
 - Navigation regrouped into Home, Library, Social, Tools and Device, with a sub-tab strip.

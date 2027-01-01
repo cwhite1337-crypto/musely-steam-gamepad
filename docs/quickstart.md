@@ -58,10 +58,16 @@ The app updates itself afterwards: **Options -> Check for updates**.
 
 1. Open Musely on the phone and tap **FIND BRIDGE**. If it is not found, type
    the host's IP address instead.
-2. On the host, read the six-digit pairing code from the bridge log:
-   - Linux: `~/.local/state/musely/bridge.log`
+2. On the host, get the six-digit pairing code:
+   - Linux: right-click the Musely tray icon and read **Pairing code** (click it
+     to show it large, or use **Copy pairing code**). The tray needs the
+     `gir1.2-ayatanaappindicator3-0.1` package, which the installer adds. If no
+     tray icon appears, read the code from `~/.local/state/musely/bridge.log`.
    - Windows: the bridge console window it opens
 3. Enter the code on the phone and tap **PAIR**.
+
+To use several phones, right-click the tray icon, open **Controllers** and pick
+Player 1-4 for each paired device. Each player gets its own virtual controller.
 
 The code changes every time the bridge restarts. Pairing happens once per phone.
 

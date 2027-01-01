@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import socketserver
 import subprocess
 import sys
@@ -22,7 +23,7 @@ from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 import auth
@@ -31,13 +32,14 @@ import achievements
 import overview
 import power
 import replay
+import secure
 import steam_chat
 import steam_profile
 import telemetry
 import update_checker
 from input_mapping import ControllerState, Vector3
 from virtual_gamepad import (
-    VirtualGamepad, VirtualKeyboard, VirtualMouse, create_virtual_devices,
+    VirtualGamepad, VirtualKeyboard, VirtualMouse, create_gamepad, create_virtual_devices,
 )
 
 try:
@@ -63,10 +65,18 @@ class PairingStore:
     MAX_FAILURES = 5
     FAILURE_WINDOW = 60.0
     ROTATE_AFTER_FAILURES = 20
+    MAX_PLAYERS = 4
 
     def __init__(self) -> None:
         self.code = self._new_code()
-        self._tokens = auth.load_tokens()
+        stored = auth.load_tokens()
+        # Tokens issued before encrypted transport were sent in the clear, so they are retired.
+        self._tokens = {key: entry for key, entry in stored.items()
+                        if entry.get("udp_key") and entry.get("key_id")}
+        if len(self._tokens) != len(stored):
+            auth.save_tokens(self._tokens)
+            print("Retired pairings made before encryption; devices must pair again.")
+        self.ciphers = secure.load_cipher_table(self._tokens)
         self._lock = threading.Lock()
         self._failures: dict[str, deque[float]] = defaultdict(deque)
         self._total_failures = 0
@@ -99,16 +109,50 @@ class PairingStore:
                 return None
             self._failures.pop(source, None)
             token = secrets.token_urlsafe(32)
+            key_id, udp_key = secure.new_udp_credentials()
             self._tokens[auth.hash_token(token)] = {
                 "device": device[:80],
                 "paired_at": int(time.time()),
+                "key_id": key_id,
+                "udp_key": udp_key,
+                "player": self._free_player(),
             }
+            self.ciphers = secure.load_cipher_table(self._tokens)
             auth.save_tokens(self._tokens)
         return token
 
+    def udp_credentials(self, token: str) -> tuple[str, str] | None:
+        with self._lock:
+            entry = self._tokens.get(auth.hash_token(token))
+        return (entry["key_id"], entry["udp_key"]) if entry else None
+
+    def _free_player(self) -> int:
+        taken = {entry.get("player") for entry in self._tokens.values()}
+        return next((slot for slot in range(1, self.MAX_PLAYERS + 1) if slot not in taken), 1)
+
     def devices(self) -> list[dict[str, Any]]:
         with self._lock:
-            return list(self._tokens.values())
+            return [{"id": entry.get("key_id"), "device": entry.get("device"),
+                     "paired_at": entry.get("paired_at"),
+                     "player": entry.get("player") or 1}
+                    for entry in self._tokens.values()]
+
+    def player_for(self, key_id: str) -> int:
+        for entry in self._tokens.values():
+            if entry.get("key_id") == key_id:
+                return entry.get("player") or 1
+        return 1
+
+    def set_player(self, key_id: str, player: int) -> bool:
+        if not 1 <= player <= self.MAX_PLAYERS:
+            return False
+        with self._lock:
+            for entry in self._tokens.values():
+                if entry.get("key_id") == key_id:
+                    entry["player"] = player
+                    auth.save_tokens(self._tokens)
+                    return True
+        return False
 
 
 @dataclass
@@ -120,6 +164,8 @@ class BridgeConfig:
     require_pairing: bool
     verbose: bool
     enable_chat: bool = False
+    tls_port: int = 38131
+    allow_legacy_plaintext: bool = False
 
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -132,6 +178,12 @@ update_lock = threading.Lock()
 class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
     store: PairingStore
     config: BridgeConfig
+    secure_transport = False
+    # Keep-alive avoids a new TLS handshake for every request.
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+    # Headers and body go out as separate writes; Nagle would hold the second for ~40 ms.
+    disable_nagle_algorithm = True
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode()
@@ -139,8 +191,20 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if status >= 400:
+            # An unread request body would corrupt the next request on a reused connection.
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         self.wfile.write(body)
+
+    def _transport_allowed(self) -> bool:
+        """Everything except /api/info needs TLS, unless the request never leaves this PC."""
+        if (self.secure_transport or self.config.allow_legacy_plaintext
+                or not self.config.require_pairing or self._is_local_request()):
+            return True
+        self._json(426, {"error": "https_required", "tls_port": self.config.tls_port})
+        return False
 
     def _is_local_request(self) -> bool:
         """Trust loopback only when the Host header rules out DNS rebinding."""
@@ -169,6 +233,8 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 "version": APP_VERSION,
                 "udp_port": self.config.udp_port,
                 "http_port": self.config.http_port,
+                "tls_port": self.config.tls_port,
+                "encrypted": self.secure_transport,
                 "pairing_required": self.config.require_pairing,
                 "features": {"chat": self.config.enable_chat, "performance": True,
                              "update": True, "overview": True, "power": True},
@@ -177,7 +243,7 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 info["pairing_code"] = self.store.code
             self._json(200, info)
             return
-        if not self._require_auth():
+        if not self._transport_allowed() or not self._require_auth():
             return
         if self.path == "/api/devices":
             self._json(200, {"devices": self.store.devices()})
@@ -331,6 +397,8 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         return request if isinstance(request, dict) else None
 
     def do_POST(self) -> None:
+        if not self._transport_allowed():
+            return
         if self.path == "/api/screenshot":
             if self._require_auth():
                 self._take_screenshot()
@@ -351,6 +419,13 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/api/launch":
             if self._require_auth():
                 self._launch_game()
+        elif self.path == "/api/devices/player":
+            if self._require_auth():
+                request = self._read_json() or {}
+                player = request.get("player")
+                ok = (isinstance(player, int) and not isinstance(player, bool)
+                      and self.store.set_player(str(request.get("id", "")), player))
+                self._json(200 if ok else 400, {"ok": ok})
         elif self.path == "/api/pair":
             self._pair()
         else:
@@ -489,7 +564,9 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
         if token is None:
             self._json(403, {"error": "invalid_pairing_code"})
             return
-        self._json(200, {"token": token, "udp_port": self.config.udp_port})
+        key_id, udp_key = self.store.udp_credentials(token)
+        self._json(200, {"token": token, "udp_port": self.config.udp_port,
+                         "key_id": key_id, "udp_key": udp_key})
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -542,12 +619,14 @@ def current_session() -> dict[str, Any]:
             manifest_app_id = re.search(r'"appid"\s+"(\d+)"', contents)
             if not installed:
                 continue
-            if manifest_app_id and running_app_id and (
-                    manifest_app_id.group(1) != running_app_id):
-                continue
-            if not manifest_app_id and install_dir and installed.group(1) != install_dir:
-                continue
             game_name = name.group(1) if name else installed.group(1)
+            if game_name.lower().startswith(games.NON_GAME_PREFIXES):
+                continue
+            if running_app_id:
+                if not manifest_app_id or manifest_app_id.group(1) != running_app_id:
+                    continue
+            elif installed.group(1) != install_dir:
+                continue
             if manifest_app_id:
                 return {
                     "running": True,
@@ -565,7 +644,7 @@ def current_session() -> dict[str, Any]:
                 ),
             }
 
-    if install_dir:
+    if install_dir and not install_dir.lower().replace("_", " ").startswith(games.NON_GAME_PREFIXES):
         return {
             "running": True,
             "name": install_dir.replace("_", " "),
@@ -617,6 +696,7 @@ class DiscoveryResponder:
                         "version": APP_VERSION,
                         "udp_port": self.config.udp_port,
                         "http_port": self.config.http_port,
+                        "tls_port": self.config.tls_port,
                     },
                     separators=(",", ":"),
                 ).encode()
@@ -721,6 +801,23 @@ class ActionRunner:
         print(f"Action {action} failed with every input method")
 
 
+class SecureHTTPServer(LocalHTTPServer):
+    """HTTPS server whose TLS handshake runs on the request thread, not the accept loop."""
+
+    def __init__(self, address: tuple[str, int], handler: type, context: ssl.SSLContext) -> None:
+        super().__init__(address, handler)
+        self.context = context
+
+    def get_request(self) -> tuple[socket.socket, Any]:
+        connection, address = self.socket.accept()
+        return self.context.wrap_socket(
+            connection, server_side=True, do_handshake_on_connect=False), address
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # Failed handshakes and dropped connections are routine on a LAN.
+        return
+
+
 class PacketProtocol(asyncio.DatagramProtocol):
     def __init__(
         self,
@@ -729,16 +826,20 @@ class PacketProtocol(asyncio.DatagramProtocol):
         gamepad: VirtualGamepad | None = None,
         mouse: VirtualMouse | None = None,
         keyboard: VirtualKeyboard | None = None,
+        gamepad_factory: Callable[[], VirtualGamepad] | None = None,
     ) -> None:
         self.store = store
         self.config = config
         self.gamepad = gamepad
+        self.gamepad_factory = gamepad_factory
+        self._extra_gamepads: dict[int, VirtualGamepad] = {}
         self.mouse = mouse
         self.keyboard = keyboard
         self.transport: asyncio.DatagramTransport | None = None
         self._packet_count = 0
         self._last_report = time.monotonic()
         self._states: dict[str, ControllerState] = {}
+        self.replay_guard = secure.ReplayGuard()
         self.actions = ActionRunner()
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
@@ -746,25 +847,60 @@ class PacketProtocol(asyncio.DatagramProtocol):
         address = self.transport.get_extra_info("sockname")
         print(f"Input bridge listening on {address[0]}:{address[1]}")
 
-    def datagram_received(self, data: bytes, addr: Any) -> None:
+    def _decode(self, data: bytes, addr: Any) -> tuple[dict[str, Any], str] | None:
+        """Return the packet and the key that identifies its sender, or None to drop it."""
+        header = secure.parse_header(data)
+        if header is not None:
+            key_id, counter = header
+            cipher = self.store.ciphers.get(key_id)
+            if cipher is None:
+                return None
+            plaintext = secure.open_packet(cipher, data)
+            if plaintext is None or not self.replay_guard.accept(key_id, counter):
+                return None
+            try:
+                packet = json.loads(plaintext)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None
+            return (packet, key_id.hex()) if isinstance(packet, dict) else None
+        if self.config.require_pairing and not self.config.allow_legacy_plaintext:
+            return None
         try:
             packet = json.loads(data)
         except (UnicodeDecodeError, json.JSONDecodeError):
-            return
-        if not isinstance(packet, dict) or not isinstance(packet.get("type"), str):
-            return
+            return None
+        if not isinstance(packet, dict):
+            return None
         token = packet.get("token")
         if self.config.require_pairing and not self.store.verify(token):
+            return None
+        return packet, hashlib.sha256(str(token or addr).encode()).hexdigest()
+
+    def _gamepad_for(self, state_key: str) -> VirtualGamepad | None:
+        """Each paired device drives the virtual pad of its player slot."""
+        player = self.store.player_for(state_key)
+        if player == 1 or self.gamepad_factory is None:
+            return self.gamepad
+        if player not in self._extra_gamepads:
+            self._extra_gamepads[player] = self.gamepad_factory()
+        return self._extra_gamepads[player]
+
+    def datagram_received(self, data: bytes, addr: Any) -> None:
+        decoded = self._decode(data, addr)
+        if decoded is None:
             return
-        state_key = hashlib.sha256(str(token or addr).encode()).hexdigest()
+        packet, state_key = decoded
+        if not isinstance(packet.get("type"), str):
+            return
         state = self._states.setdefault(state_key, ControllerState())
         try:
             if packet["type"] == "button":
                 control = packet.get("control")
                 if isinstance(control, str):
                     state.update_button(control, float(packet.get("value", 0.0)))
-                    if self.gamepad is not None:
-                        self.gamepad.sync(state.buttons, state.axes)
+                    pad = self._gamepad_for(state_key)
+                    if pad is not None:
+                        pad.sync(state.buttons, state.axes)
             elif packet["type"] == "pointer" and self.mouse is not None:
                 self.mouse.move(float(packet.get("dx", 0.0)), float(packet.get("dy", 0.0)))
             elif packet["type"] == "scroll" and self.mouse is not None:
@@ -781,8 +917,9 @@ class PacketProtocol(asyncio.DatagramProtocol):
             elif packet["type"] == "reset":
                 state.buttons.clear()
                 state.axes.clear()
-                if self.gamepad is not None:
-                    self.gamepad.release_all()
+                pad = self._gamepad_for(state_key)
+                if pad is not None:
+                    pad.release_all()
                 if self.mouse is not None:
                     for button in ("left", "right", "middle"):
                         self.mouse.click(button, False)
@@ -844,12 +981,23 @@ def advertise(config: BridgeConfig) -> tuple[Any, Any] | None:
         properties={
             "version": APP_VERSION,
             "udp_port": str(config.udp_port),
+            "tls_port": str(config.tls_port),
             "pairing": "required" if config.require_pairing else "optional",
         },
     )
     zeroconf = Zeroconf()
     zeroconf.register_service(info)
     return zeroconf, info
+
+
+def start_tray() -> subprocess.Popen | None:
+    """Show the tray icon in its own process so a missing tray can never affect input."""
+    if getattr(sys, "frozen", False) or os.environ.get("MUSELY_NO_TRAY"):
+        return None
+    try:
+        return subprocess.Popen([sys.executable, str(Path(__file__).with_name("tray.py"))])
+    except OSError:
+        return None
 
 
 async def run(config: BridgeConfig) -> None:
@@ -862,8 +1010,22 @@ async def run(config: BridgeConfig) -> None:
     )
     http_server = LocalHTTPServer((config.host, config.http_port), handler)
     threading.Thread(target=http_server.serve_forever, daemon=True).start()
-    print(f"Pairing and discovery HTTP server on {config.host}:{config.http_port}")
-    advertisement = advertise(config)
+    print(f"Discovery HTTP (info only) on {config.host}:{config.http_port}")
+    cert_file, key_file = secure.ensure_certificate()
+    secure_handler = type("SecureBridgeHttpHandler", (handler,), {"secure_transport": True})
+    secure_server = SecureHTTPServer(
+        (config.host, config.tls_port), secure_handler, secure.server_context(cert_file, key_file))
+    threading.Thread(target=secure_server.serve_forever, daemon=True).start()
+    print(f"Encrypted API on {config.host}:{config.tls_port} "
+          f"(certificate {secure.certificate_fingerprint(cert_file)[:16]}...)")
+    # zeroconf's blocking register call raises EventLoopBlocked if run on the event loop thread.
+    try:
+        advertisement = await asyncio.get_running_loop().run_in_executor(
+            None, advertise, config)
+    except Exception as error:
+        print(f"mDNS discovery unavailable: {error}")
+        advertisement = None
+    tray = start_tray()
     discovery = DiscoveryResponder(config, store)
     discovery.start()
     print(f"LAN discovery listening on 0.0.0.0:{DISCOVERY_PORT}/udp")
@@ -873,7 +1035,8 @@ async def run(config: BridgeConfig) -> None:
     udp_socket.setblocking(False)
     udp_socket.bind((config.host, config.udp_port))
     transport, _ = await loop.create_datagram_endpoint(
-        lambda: PacketProtocol(store, config, *create_virtual_devices()),
+        lambda: PacketProtocol(store, config, *create_virtual_devices(),
+                               gamepad_factory=create_gamepad),
         sock=udp_socket,
     )
     try:
@@ -881,11 +1044,17 @@ async def run(config: BridgeConfig) -> None:
     finally:
         transport.close()
         http_server.shutdown()
+        secure_server.shutdown()
         discovery.close()
+        if tray:
+            tray.terminate()
         if advertisement:
             zeroconf, info = advertisement
-            zeroconf.unregister_service(info)
-            zeroconf.close()
+            try:
+                zeroconf.unregister_service(info)
+                zeroconf.close()
+            except Exception:
+                pass
 
 
 def parse_args() -> BridgeConfig:
@@ -893,6 +1062,12 @@ def parse_args() -> BridgeConfig:
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=38127)
     parser.add_argument("--http-port", type=int, default=38129)
+    parser.add_argument("--tls-port", type=int, default=38131)
+    parser.add_argument(
+        "--allow-legacy-plaintext",
+        action="store_true",
+        help="Accept unencrypted clients (older Deck/iOS/Decky builds). Anyone on the LAN can read this traffic.",
+    )
     parser.add_argument("--name", default=socket.gethostname())
     parser.add_argument("--allow-unpaired", action="store_true")
     parser.add_argument(
@@ -915,10 +1090,14 @@ def parse_args() -> BridgeConfig:
         require_pairing=not args.allow_unpaired,
         verbose=args.verbose,
         enable_chat=args.enable_chat,
+        tls_port=args.tls_port,
+        allow_legacy_plaintext=args.allow_legacy_plaintext,
     )
 
 
 def main() -> None:
+    # Redirected to a log file, stdout is block-buffered and the pairing code would never appear.
+    sys.stdout.reconfigure(line_buffering=True)
     try:
         asyncio.run(run(parse_args()))
     except KeyboardInterrupt:
