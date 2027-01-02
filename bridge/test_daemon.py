@@ -241,6 +241,24 @@ class ActionRunnerTests(unittest.TestCase):
             self.runner._run("steam_menu")
         self.assertEqual(calls, ["/bin/xdotool", "/bin/wtype", "/bin/steam"])
 
+    def test_hotkeys_use_the_virtual_keyboard_first(self) -> None:
+        presses = []
+
+        class FakeKeyboard:
+            def _open(self):
+                return object()
+
+            def set_key(self, key, pressed):
+                presses.append((key, pressed))
+
+        runner = daemon.ActionRunner(FakeKeyboard())
+        self.addCleanup(runner._executor.shutdown)
+        runner.KEY_HOLD_SECONDS = 0
+        with mock.patch.object(daemon.subprocess, "run") as run:
+            runner._run("steam_menu")
+        run.assert_not_called()
+        self.assertEqual(presses, [("shift", True), ("tab", True), ("tab", False), ("shift", False)])
+
     def test_screenshot_has_no_steam_uri_fallback(self) -> None:
         with mock.patch.object(daemon.shutil, "which", {"steam": "/bin/steam"}.get), \
                 mock.patch.object(self.runner, "_find_xdotool", return_value=None):

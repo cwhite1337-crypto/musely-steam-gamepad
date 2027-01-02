@@ -183,7 +183,8 @@ class ControllerState:
     def update_button(self, control: str, value: float) -> None:
         canonical = ALIASES.get(control, control)
         if canonical in {"left_x", "left_y", "right_x", "right_y"}:
-            self.axes[canonical] = apply_deadzone(float(value))
+            # The phone already applies the user's dead zone; a second one made sticks feel mushy.
+            self.axes[canonical] = max(-1.0, min(1.0, float(value)))
         else:
             self.buttons[canonical] = max(0.0, min(1.0, float(value)))
 

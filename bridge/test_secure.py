@@ -181,5 +181,20 @@ class TlsApiTests(SecureTestCase):
         self.assertLess(seal_us + open_us, 500)
 
 
+class DownlinkTests(unittest.TestCase):
+    def test_phone_can_open_a_downlink_packet_and_nonces_differ(self) -> None:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        import secure
+        key, key_id = b"k" * 32, b"12345678"
+        cipher = AESGCM(key)
+        down = secure.seal_downlink(cipher, key_id, 5, b"rumble")
+        up = secure.seal(key, key_id, 5, b"rumble")
+        self.assertTrue(down.startswith(b"MR2"))
+        header = down[:secure.HEADER_LENGTH]
+        self.assertEqual(cipher.decrypt(b"\x01\0\0\0" + header[-8:], down[secure.HEADER_LENGTH:], header), b"rumble")
+        self.assertNotEqual(down[secure.HEADER_LENGTH:], up[secure.HEADER_LENGTH:])
+        self.assertIsNone(secure.open_packet(cipher, down))
+
+
 if __name__ == "__main__":
     unittest.main()

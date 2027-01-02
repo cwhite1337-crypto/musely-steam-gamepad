@@ -196,6 +196,9 @@ fi
 if [[ "${MUSELY_UPDATE:-0}" == "1" && -f "$STATE_DIR/bridge.pid" ]]; then
   # The launcher loop starts the new code within ten seconds.
   kill "$(cat "$STATE_DIR/bridge.pid")" 2>/dev/null || true
+  # Older bridges left their tray icon behind when stopped.
+  sleep 1
+  pkill -u "$USER" -f "bridge/tray.py" 2>/dev/null || true
 fi
 if ! pgrep -u "$USER" -f "bridge/server.py" >/dev/null; then
   nohup "${HOME}/.local/bin/musely-steam-bridge" >/dev/null 2>&1 &

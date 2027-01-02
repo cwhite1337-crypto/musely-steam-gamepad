@@ -90,6 +90,15 @@ def seal(key: bytes, key_id: bytes, counter: int, plaintext: bytes) -> bytes:
     return header + AESGCM(key).encrypt(nonce, plaintext, header)
 
 
+DOWNLINK_MAGIC = b"MR2"
+
+
+def seal_downlink(cipher: AESGCM, key_id: bytes, counter: int, plaintext: bytes) -> bytes:
+    """Bridge-to-phone packet. The nonce prefix differs from phone packets, so a key never repeats a nonce."""
+    header = DOWNLINK_MAGIC + key_id + counter.to_bytes(8, "big")
+    return header + cipher.encrypt(b"\x01\0\0\0" + header[-8:], plaintext, header)
+
+
 def parse_header(data: bytes) -> tuple[bytes, int] | None:
     if len(data) <= HEADER_LENGTH + 16 or not data.startswith(MAGIC):
         return None

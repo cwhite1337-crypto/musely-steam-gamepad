@@ -3,3 +3,4 @@ zeroconf>=0.132
 vgamepad>=0.1.0; sys_platform == "win32"
 cryptography>=42.0
 pystray>=0.19
+numpy>=1.24

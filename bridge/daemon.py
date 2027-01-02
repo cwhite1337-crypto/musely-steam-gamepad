@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import socketserver
@@ -28,6 +29,8 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import auth
 import games
+import gamemap
+import mapshot
 import achievements
 import overview
 import power
@@ -173,6 +176,14 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 MAX_REQUEST_BYTES = 4096
 screenshot_lock = threading.Lock()
 sampler = telemetry.Sampler()
+map_tracker = gamemap.Tracker(games.running_app_ids)
+_map_shots: dict[str, Any] = {}
+
+
+def map_shots(app_id: str) -> Any:
+    if app_id not in _map_shots:
+        _map_shots[app_id] = mapshot.Shots(app_id)
+    return _map_shots[app_id]
 update_lock = threading.Lock()
 
 
@@ -305,6 +316,44 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
             self._json(200 if result else 400, result or {"error": "invalid_app_id"})
         elif self.path == "/api/power":
             self._json(200, power.info())
+        elif self.path.startswith("/api/map/state"):
+            query = parse_qs(urlparse(self.path).query)
+
+            def number(name: str) -> int:
+                value = query.get(name, ["0"])[0]
+                return int(value) if value.isdigit() else 0
+
+            self._json(200, map_tracker.state(query.get("app_id", [""])[0],
+                                              number("since"), number("generation"),
+                                              number("layout_since")))
+        elif self.path.startswith("/api/map/shots"):
+            app_id = gamemap.safe_app_id(parse_qs(urlparse(self.path).query).get("app_id", [""])[0])
+            self._json(200 if app_id else 400,
+                       {"shots": map_shots(app_id).listing()} if app_id else {"error": "unsupported_game"})
+        elif self.path.startswith("/api/map/shot?"):
+            query = parse_qs(urlparse(self.path).query)
+            app_id = gamemap.safe_app_id(query.get("app_id", [""])[0])
+            body = map_shots(app_id).image(query.get("id", [""])[0]) if app_id else None
+            if body is None:
+                self._json(404, {"error": "shot_not_found"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path.startswith("/api/map/pack"):
+            app_id = gamemap.safe_app_id(parse_qs(urlparse(self.path).query).get("app_id", [""])[0])
+            if not app_id:
+                self._json(400, {"error": "unsupported_game"})
+                return
+            body = gamemap.encode_pack(map_tracker.store(app_id).pack())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", f'attachment; filename="{app_id}.musmap"')
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/api/clips":
             self._json(200, {"clips": replay.list_steam_clips()})
         elif self.path.startswith("/api/clips/thumb?"):
@@ -445,10 +494,66 @@ class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
                 ok = (isinstance(player, int) and not isinstance(player, bool)
                       and self.store.set_player(str(request.get("id", "")), player))
                 self._json(200 if ok else 400, {"ok": ok})
+        elif self.path == "/api/map/pack":
+            if self._require_auth():
+                self._map_import()
+        elif self.path == "/api/map/capture":
+            if self._require_auth():
+                self._map_capture()
+        elif self.path == "/api/map/clear":
+            if self._require_auth():
+                request = self._read_json() or {}
+                app_id = gamemap.safe_app_id(str(request.get("app_id", "")))
+                if app_id:
+                    map_tracker.store(app_id).clear()
+                    map_shots(app_id).clear()
+                self._json(200 if app_id else 400, {"ok": bool(app_id)})
         elif self.path == "/api/pair":
             self._pair()
         else:
             self._json(404, {"error": "not_found"})
+
+    def _map_capture(self) -> None:
+        request = self._read_json() or {}
+        app_id = gamemap.safe_app_id(str(request.get("app_id", "")))
+        if not app_id:
+            self._json(400, {"error": "unsupported_game"})
+            return
+        position = map_tracker.position if map_tracker.app_id == app_id else None
+        if position is None:
+            self._json(409, {"error": "no_position", "detail": "Wait until the map shows 'live', then try again."})
+            return
+        try:
+            info = mapshot.analyze(mapshot.screenshot())
+        except (OSError, subprocess.SubprocessError, ValueError):
+            self._json(500, {"error": "capture_failed", "detail": "Could not take a screenshot on the PC."})
+            return
+        if info is None:
+            self._json(422, {"error": "not_a_map",
+                             "detail": "Open the in-game map screen first, then capture."})
+            return
+        store = map_tracker.store(app_id)
+        trail = [((cx + 0.5) * gamemap.CELL_CM, (cy + 0.5) * gamemap.CELL_CM)
+                 for cx, cy in list(store.cells)]
+        result = map_shots(app_id).add(info, position, map_tracker.heading, trail)
+        self._json(200, {"ok": True, **result})
+
+    def _map_import(self) -> None:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= gamemap.MAX_PACK_BYTES:
+                raise ValueError("bad size")
+            pack = gamemap.decode_pack(self.rfile.read(size))
+            app_id = gamemap.safe_app_id(str(pack.get("app_id", "")))
+            if not app_id:
+                raise ValueError("unsupported game")
+            store = map_tracker.store(app_id)
+            added = store.merge_pack(pack)
+            store.save()
+        except (ValueError, TypeError, KeyError, IndexError):
+            self._json(400, {"error": "invalid_map_pack"})
+            return
+        self._json(200, {"ok": True, "added": added})
 
     def _friends_with_status(self) -> list[dict[str, Any]]:
         people = steam_profile.friends()
@@ -741,7 +846,10 @@ class ActionRunner:
     DEBOUNCE_SECONDS = 0.3
     TOOLS_DIR = Path.home() / ".local/opt/musely-gamepad/tools/usr"
 
-    def __init__(self) -> None:
+    KEY_HOLD_SECONDS = 0.05
+
+    def __init__(self, keyboard: Any = None) -> None:
+        self.keyboard = keyboard
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="action")
         self._last_run: dict[str, float] = {}
 
@@ -799,9 +907,31 @@ class ActionRunner:
         key, modifiers = self.WINDOWS_KEYS[action]
         VirtualKeyboard(windows_input.SendInputDevice).tap(key, modifiers)
 
+    UINPUT_KEYS = {"steam_menu": ("tab", ["shift"]), "screenshot": ("f12", []),
+                   "clip": ("f11", ["ctrl"]), "perf_overlay": ("f10", ["ctrl"])}
+
+    def _run_uinput(self, action: str) -> bool:
+        """Press the hotkey on a virtual keyboard, which works on Wayland and X11 alike."""
+        if self.keyboard is None or self.keyboard._open() is None:
+            return False
+        key, modifiers = self.UINPUT_KEYS[action]
+        try:
+            for name in modifiers:
+                self.keyboard.set_key(name, True)
+            self.keyboard.set_key(key, True)
+            time.sleep(self.KEY_HOLD_SECONDS)
+            self.keyboard.set_key(key, False)
+            for name in reversed(modifiers):
+                self.keyboard.set_key(name, False)
+            return True
+        except OSError:
+            return False
+
     def _run(self, action: str) -> None:
         if sys.platform == "win32":
             self._run_windows(action)
+            return
+        if self._run_uinput(action):
             return
         environment = self.environment()
         commands = self._commands(action)
@@ -859,7 +989,9 @@ class PacketProtocol(asyncio.DatagramProtocol):
         self._last_report = time.monotonic()
         self._states: dict[str, ControllerState] = {}
         self.replay_guard = secure.ReplayGuard()
-        self.actions = ActionRunner()
+        self.actions = ActionRunner(keyboard)
+        self._peers: dict[str, tuple[Any, bytes]] = {}
+        self._downlink_counter = int(time.time() * 1000) << 20
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
@@ -899,10 +1031,28 @@ class PacketProtocol(asyncio.DatagramProtocol):
         """Each paired device drives the virtual pad of its player slot."""
         player = self.store.player_for(state_key)
         if player == 1 or self.gamepad_factory is None:
-            return self.gamepad
-        if player not in self._extra_gamepads:
-            self._extra_gamepads[player] = self.gamepad_factory()
-        return self._extra_gamepads[player]
+            pad = self.gamepad
+        else:
+            if player not in self._extra_gamepads:
+                self._extra_gamepads[player] = self.gamepad_factory()
+            pad = self._extra_gamepads[player]
+        if pad is not None and getattr(pad, "on_rumble", False) is None:
+            loop = asyncio.get_running_loop()
+            pad.on_rumble = lambda strong, weak, ms, key=state_key: loop.call_soon_threadsafe(
+                self.send_rumble, key, strong, weak, ms)
+        return pad
+
+    def send_rumble(self, state_key: str, strong: float, weak: float, remaining_ms: int) -> None:
+        """Tell the phone how hard to vibrate the controller. Runs on the event loop."""
+        peer = self._peers.get(state_key)
+        cipher = self.store.ciphers.get(peer[1]) if peer else None
+        if peer is None or cipher is None or self.transport is None:
+            return
+        self._downlink_counter += 1
+        self.transport.sendto(secure.seal_downlink(
+            cipher, peer[1], self._downlink_counter,
+            json.dumps({"type": "rumble", "strong": round(strong, 3), "weak": round(weak, 3),
+                        "ms": remaining_ms}).encode()), peer[0])
 
     def datagram_received(self, data: bytes, addr: Any) -> None:
         decoded = self._decode(data, addr)
@@ -912,6 +1062,8 @@ class PacketProtocol(asyncio.DatagramProtocol):
         if not isinstance(packet.get("type"), str):
             return
         state = self._states.setdefault(state_key, ControllerState())
+        if len(state_key) == 16 and data[:3] == secure.MAGIC:
+            self._peers[state_key] = (addr, bytes.fromhex(state_key))
         try:
             if packet["type"] == "button":
                 control = packet.get("control")
@@ -1009,12 +1161,19 @@ def advertise(config: BridgeConfig) -> tuple[Any, Any] | None:
     return zeroconf, info
 
 
+def _die_with_parent() -> None:
+    """Linux: the kernel ends the tray if the bridge is killed without cleanup."""
+    import ctypes
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
 def start_tray() -> subprocess.Popen | None:
     """Show the tray icon in its own process so a missing tray can never affect input."""
     if getattr(sys, "frozen", False) or os.environ.get("MUSELY_NO_TRAY"):
         return None
     try:
-        return subprocess.Popen([sys.executable, str(Path(__file__).with_name("tray.py"))])
+        return subprocess.Popen([sys.executable, str(Path(__file__).with_name("tray.py"))],
+                                preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None)
     except OSError:
         return None
 
@@ -1117,6 +1276,8 @@ def parse_args() -> BridgeConfig:
 def main() -> None:
     # Redirected to a log file, stdout is block-buffered and the pairing code would never appear.
     sys.stdout.reconfigure(line_buffering=True)
+    # The launcher stops the bridge with SIGTERM; unwinding lets the tray icon close with it.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         asyncio.run(run(parse_args()))
     except KeyboardInterrupt:

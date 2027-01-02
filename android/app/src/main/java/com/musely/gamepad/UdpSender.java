@@ -29,9 +29,72 @@ final class UdpSender {
     private byte[] keyId;
     private SecretKeySpec key;
 
+    interface RumbleListener {
+        void onRumble(float strong, float weak, int milliseconds);
+    }
+
+    private volatile RumbleListener rumbleListener;
+    private long lastDownlink;
+
+    void setRumbleListener(RumbleListener listener) {
+        rumbleListener = listener;
+    }
+
     void connect(String host) throws Exception {
         address = InetAddress.getByName(host);
-        socket = new DatagramSocket();
+        DatagramSocket opened = new DatagramSocket();
+        socket = opened;
+        lastDownlink = 0;
+        Thread receiver = new Thread(() -> receiveLoop(opened), "rumble-receiver");
+        receiver.setDaemon(true);
+        receiver.start();
+    }
+
+    // The bridge answers on the same socket the phone sends from, with game rumble requests.
+    private void receiveLoop(DatagramSocket active) {
+        byte[] buffer = new byte[512];
+        while (!active.isClosed()) {
+            try {
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                active.receive(packet);
+                handleDownlink(packet.getData(), packet.getLength());
+            } catch (Exception error) {
+                return;
+            }
+        }
+    }
+
+    private void handleDownlink(byte[] data, int length) throws Exception {
+        SecretKeySpec activeKey = key;
+        byte[] activeId = keyId;
+        RumbleListener listener = rumbleListener;
+        int header = 19;
+        if (activeKey == null || activeId == null || listener == null || length <= header + 16
+                || data[0] != 'M' || data[1] != 'R' || data[2] != '2') {
+            return;
+        }
+        for (int index = 0; index < activeId.length; index++) {
+            if (data[3 + index] != activeId[index]) {
+                return;
+            }
+        }
+        long counter = ByteBuffer.wrap(data, 11, 8).getLong();
+        if (counter <= lastDownlink) {
+            return;
+        }
+        byte[] nonce = new byte[12];
+        nonce[0] = 1;
+        System.arraycopy(data, 11, nonce, 4, 8);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, activeKey, new GCMParameterSpec(128, nonce));
+        cipher.updateAAD(data, 0, header);
+        byte[] plain = cipher.doFinal(data, header, length - header);
+        lastDownlink = counter;
+        JSONObject message = new JSONObject(new String(plain, java.nio.charset.StandardCharsets.UTF_8));
+        if ("rumble".equals(message.optString("type"))) {
+            listener.onRumble((float) message.optDouble("strong", 0), (float) message.optDouble("weak", 0),
+                    message.optInt("ms", 0));
+        }
     }
 
     void send(JSONObject packet) {

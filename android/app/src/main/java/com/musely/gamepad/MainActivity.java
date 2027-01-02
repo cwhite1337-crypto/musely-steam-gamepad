@@ -169,7 +169,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private Theme currentTheme;
     private float pointerSpeed = 1f;
     private float scrollSpeed = 1f;
-    private float deadzone = 0.08f;
+    private float deadzone = 0.04f;
     private boolean haptics = true;
     private boolean soundsOn = true;
     private UiSounds uiSounds;
@@ -725,7 +725,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         gameplayAch = null;
         gameplayAchBar = null;
         kbShift = kbCtrl = kbAlt = kbFn = false;
-        recreate();
+        if (connected) {
+            setContentView(createCompanionLayout());
+        } else {
+            recreate();
+        }
     }
 
     private void echoInput(String label) {
@@ -851,6 +855,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (prefs().getBoolean("qk_fps", true)) {
             tiles.add(new Object[] {"activity", "FPS", Color.rgb(97, 175, 239),
                     (Runnable) () -> sender.sendAction("perf_overlay")});
+        }
+        if (prefs().getBoolean("qk_map", true)) {
+            tiles.add(new Object[] {"map", "MAP", Color.rgb(86, 204, 196), (Runnable) this::showMapPanel});
         }
         tiles.add(new Object[] {"smartphone", "GYRO", GOOD, (Runnable) this::toggleGyro});
         LinearLayout grid = new LinearLayout(this);
@@ -2288,10 +2295,32 @@ public final class MainActivity extends Activity implements SensorEventListener 
         return getPreferences(MODE_PRIVATE);
     }
 
+    private void applyRumble(float strong, float weak, int milliseconds) {
+        if (!prefs().getBoolean("game_rumble", true)) {
+            return;
+        }
+        float level = Math.max(strong, weak);
+        // The G8 has no motors, so game rumble plays on the phone in the player's hands.
+        android.os.Vibrator phone = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+        java.util.List<android.os.Vibrator> targets = new java.util.ArrayList<>();
+        if (phone != null && phone.hasVibrator()) {
+            targets.add(phone);
+        }
+        for (android.os.Vibrator vibrator : targets) {
+            if (level <= 0.01f) {
+                vibrator.cancel();
+            } else {
+                long length = milliseconds > 0 ? Math.min(milliseconds, 2000) : 1500;
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(length,
+                        Math.max(1, Math.min(255, Math.round(level * 255)))));
+            }
+        }
+    }
+
     private void loadOptions() {
         pointerSpeed = prefs().getInt("pointer_speed", 100) / 100f;
         scrollSpeed = prefs().getInt("scroll_speed", 100) / 100f;
-        deadzone = prefs().getInt("deadzone", 8) / 100f;
+        deadzone = prefs().getInt("deadzone", 4) / 100f;
         haptics = prefs().getBoolean("haptics", true);
         soundsOn = prefs().getBoolean("ui_sounds", true);
         gyroOn = prefs().getBoolean("gyro", true);
@@ -2303,12 +2332,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    private float withDeadzone(float value) {
-        float magnitude = Math.abs(value);
-        if (magnitude < deadzone) {
-            return 0f;
+    // Radial dead zone: the stick is judged as a whole, so slow diagonal aim stays smooth.
+    private void sendStick(String xControl, String yControl, float x, float y) {
+        float magnitude = (float) Math.hypot(x, y);
+        float scale = 0f;
+        if (magnitude >= deadzone) {
+            float scaled = Math.min(1f, (magnitude - deadzone) / (1f - deadzone));
+            scale = scaled / magnitude;
         }
-        return Math.signum(value) * (magnitude - deadzone) / (1f - deadzone);
+        sendAxisIfChanged(xControl, x * scale);
+        sendAxisIfChanged(yControl, y * scale);
     }
 
     // Steam's overlay hotkey is Shift+Tab and the same shortcut opens and closes it.
@@ -2648,12 +2681,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
         page.addView(sectionLabel("CONTROLLER"));
         addToggle(page, "Nintendo A/B layout", "Swap A/B and X/Y for Switch-style pads",
                 "nintendo_layout", false, this::refreshControllerViews);
-        addSlider(page, "Stick dead zone", "deadzone", 8, 0, 30, "%");
+        addSlider(page, "Stick dead zone", "deadzone", 4, 0, 30, "%");
         addToggle(page, "Send gyro to the PC", "Turn off to save battery and Wi-Fi traffic",
                 "gyro", true, this::refreshGyroKey);
 
         page.addView(sectionLabel("DISPLAY AND FEEL"));
         addToggle(page, "Haptic feedback", "Tiny buzz when you tap buttons", "haptics", true, null);
+        addToggle(page, "Game rumble", "Buzz the phone when the game rumbles", "game_rumble", true,
+                null);
         addToggle(page, "Interface sounds", "Soft clicks and page-change tones", "ui_sounds", true,
                 null);
         addToggle(page, "Keep the screen on", "", "keep_awake", true, null);
@@ -3476,6 +3511,199 @@ public final class MainActivity extends Activity implements SensorEventListener 
         String base = "http://" + bridgeHost + ":38129/api/screenshot";
         bridgeRequest(base, "POST", new byte[0], 15000);
         return bridgeRequest(base + "/latest", "GET", null, 10000);
+    }
+
+    private void showMapPanel() {
+        String bridge = bridgeHost();
+        if (bridge.isEmpty()) {
+            toast("Connect to a bridge first.");
+            return;
+        }
+        Dialog dialog = new PadDialog();
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG_DEEP);
+        MapView map = new MapView(this);
+        map.setColors(BG_DEEP, Color.argb(40, 255, 255, 255), Color.argb(200, 86, 204, 196),
+                Color.rgb(255, 214, 102));
+        map.setRotation90(prefs().getInt("map_rotation", 0));
+        shell.addView(map, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+
+        TextView status = text("Connecting...", 11, MUTED, false);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, dp(4), 0, dp(2));
+        shell.addView(status);
+
+        LinearLayout bar = new LinearLayout(this);
+        String[][] buttons = {{"+", "zoomin"}, {"-", "zoomout"}, {"CENTER", "center"},
+                {"ROTATE", "rotate"}, {"CAPTURE", "capture"}, {"CLEAR", "clear"}, {"CLOSE", "close"}};
+        final boolean[] open = {true};
+        final boolean[] captureRequested = {false};
+        final int[] generation = {-1};
+        final int[] next = {0};
+        final int[] layoutNext = {0};
+        final boolean[] clearRequested = {false};
+        for (String[] spec : buttons) {
+            Button button = new Button(this);
+            button.setText(spec[0]);
+            styleSecondaryButton(button);
+            button.setOnClickListener(view -> {
+                switch (spec[1]) {
+                    case "zoomin": map.zoom(1.4f); break;
+                    case "zoomout": map.zoom(1f / 1.4f); break;
+                    case "center": map.recenter(); break;
+                    case "rotate":
+                        map.rotate();
+                        prefs().edit().putInt("map_rotation", map.getRotation90()).apply();
+                        break;
+                    case "capture": captureRequested[0] = true; break;
+                    case "clear": clearRequested[0] = true; break;
+                    default: dialog.dismiss(); break;
+                }
+            });
+            bar.addView(button, new LinearLayout.LayoutParams(0, dp(34), 1.0f));
+        }
+        shell.addView(bar);
+        dialog.setContentView(shell);
+        dialog.setOnDismissListener(view -> open[0] = false);
+        showFullscreenDialog(dialog);
+
+        final String appId = currentAppId;
+        new Thread(() -> {
+            String base = "http://" + bridge + ":38129/api/map/";
+            String shotKey = "";
+            boolean hasShot = false;
+            String note = "";
+            long noteUntil = 0;
+            long lastShotCheck = 0;
+            while (open[0]) {
+                try {
+                    if (clearRequested[0]) {
+                        clearRequested[0] = false;
+                        bridgeRequest(base + "clear", "POST",
+                                new JSONObject().put("app_id", appId).toString().getBytes(), 4000);
+                    }
+                    JSONObject reply = new JSONObject(new String(bridgeRequest(base + "state?app_id="
+                            + Uri.encode(appId) + "&since=" + next[0] + "&generation="
+                            + Math.max(0, generation[0]) + "&layout_since=" + layoutNext[0], "GET", null, 5000)));
+                    boolean reset = reply.optBoolean("reset") || generation[0] < 0;
+                    org.json.JSONArray flat = reply.optJSONArray("cells");
+                    int[] values = new int[flat == null ? 0 : flat.length()];
+                    for (int index = 0; index < values.length; index++) {
+                        values[index] = flat.getInt(index);
+                    }
+                    org.json.JSONArray layoutFlat = reply.optJSONArray("layout");
+                    int[] layoutValues = new int[layoutFlat == null ? 0 : layoutFlat.length()];
+                    for (int index = 0; index < layoutValues.length; index++) {
+                        layoutValues[index] = layoutFlat.getInt(index);
+                    }
+                    float layoutCell = (float) reply.optDouble("layout_cm", 200);
+                    layoutNext[0] = reply.optInt("layout_next");
+                    generation[0] = reply.optInt("generation");
+                    next[0] = reply.optInt("next");
+                    String state = reply.optString("status");
+                    boolean tracking = reply.has("x");
+                    double x = reply.optDouble("x"), y = reply.optDouble("y");
+                    boolean capture = captureRequested[0];
+                    captureRequested[0] = false;
+                    if (capture) {
+                        try {
+                            JSONObject result = new JSONObject(new String(bridgeRequest(base + "capture",
+                                    "POST", new JSONObject().put("app_id", appId).toString().getBytes(), 25000)));
+                            boolean aligned = result.optBoolean("calibrated");
+                            note = aligned ? "Map saved and aligned"
+                                    : "Map saved - walk a bit, then capture again to align it";
+                        } catch (java.io.IOException failure) {
+                            String why = String.valueOf(failure.getMessage());
+                            note = why.endsWith("422") ? "Open the in-game map first, then tap CAPTURE"
+                                    : why.endsWith("409") ? "Wait until the map says live, then capture"
+                                    : "Capture failed: " + why;
+                        }
+                        noteUntil = System.currentTimeMillis() + 6000;
+                    }
+                    Bitmap newShot = null;
+                    double[] newTransform = null;
+                    boolean shotChanged = false;
+                    if (tracking && (capture || System.currentTimeMillis() - lastShotCheck > 4000)) {
+                        lastShotCheck = System.currentTimeMillis();
+                        JSONObject listing = new JSONObject(new String(
+                                bridgeRequest(base + "shots?app_id=" + Uri.encode(appId), "GET", null, 5000)));
+                        org.json.JSONArray groups = listing.optJSONArray("shots");
+                        JSONObject best = null;
+                        double[] bestTransform = null;
+                        for (int index = 0; groups != null && index < groups.length(); index++) {
+                            JSONObject group = groups.getJSONObject(index);
+                            JSONObject t = group.optJSONObject("transform");
+                            org.json.JSONArray size = group.optJSONArray("size");
+                            if (t == null || size == null) {
+                                continue;
+                            }
+                            double[] transform = {t.getDouble("ar"), t.getDouble("ai"),
+                                    t.getDouble("br"), t.getDouble("bi")};
+                            double[] pixel = MapView.toPixels(transform, x, y);
+                            boolean inside = pixel[0] >= 0 && pixel[1] >= 0
+                                    && pixel[0] <= size.getInt(0) && pixel[1] <= size.getInt(1);
+                            if (inside && (best == null || group.optLong("updated") > best.optLong("updated"))) {
+                                best = group;
+                                bestTransform = transform;
+                            }
+                        }
+                        if (best == null) {
+                            shotChanged = hasShot;
+                            hasShot = false;
+                            shotKey = "";
+                        } else {
+                            String key = best.optString("id") + ":" + best.optLong("updated");
+                            if (!key.equals(shotKey)) {
+                                byte[] png = bridgeRequest(base + "shot?app_id=" + Uri.encode(appId)
+                                        + "&id=" + Uri.encode(best.optString("id")), "GET", null, 10000);
+                                newShot = BitmapFactory.decodeByteArray(png, 0, png.length);
+                                newTransform = bestTransform;
+                                shotKey = key;
+                                shotChanged = true;
+                            }
+                            hasShot = true;
+                        }
+                    }
+                    final boolean applyShot = shotChanged;
+                    final Bitmap shotBitmap = newShot;
+                    final double[] shotTransform = newTransform;
+                    final boolean shotPresent = hasShot;
+                    final String shownNote = System.currentTimeMillis() < noteUntil ? note : "";
+                    double heading = reply.optDouble("heading");
+                    float cell = (float) reply.optDouble("cell_cm", 100);
+                    String detail = reply.optString("detail");
+                    String game = reply.optString("game");
+                    int total = reply.optInt("total");
+                    runOnUiThread(() -> {
+                        if (reset) {
+                            map.reset();
+                        }
+                        map.setCellSize(cell);
+                        map.setLayoutCellSize(layoutCell);
+                        map.addLayout(layoutValues, layoutValues.length);
+                        map.addCells(values, values.length);
+                        map.setPlayer(tracking, x, y, heading);
+                        if (applyShot) {
+                            map.setShot(shotBitmap, shotTransform);
+                        }
+                        boolean ok = "tracking".equals(state);
+                        map.setMessage(!ok ? detail : !shownNote.isEmpty() ? shownNote
+                                : shotPresent ? "" : "No map picture here. Open the game's map, then tap CAPTURE");
+                        status.setText(game + "  ·  " + (ok ? "live" : state.replace('_', ' '))
+                                + "  ·  " + total + " cells explored");
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> status.setText("Map: " + error.getMessage()));
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+            }
+        }).start();
     }
 
     private void showScreenshotPanel() {
@@ -4680,6 +4908,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 return;
             }
             sender.connect(host.getText().toString().trim());
+            sender.setRumbleListener((strong, weak, ms) -> runOnUiThread(() -> applyRumble(strong, weak, ms)));
             connected = true;
             sender.send(UdpSender.json(
                     "type", "hello",
@@ -4801,10 +5030,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return false;
         }
         AxisLayout axes = axisLayoutFor(event.getDevice());
-        sendAxisIfChanged("left_x", withDeadzone(event.getAxisValue(MotionEvent.AXIS_X)));
-        sendAxisIfChanged("left_y", withDeadzone(event.getAxisValue(MotionEvent.AXIS_Y)));
-        sendAxisIfChanged("right_x", withDeadzone(event.getAxisValue(axes.rightX)));
-        sendAxisIfChanged("right_y", withDeadzone(event.getAxisValue(axes.rightY)));
+        sendStick("left_x", "left_y", event.getAxisValue(MotionEvent.AXIS_X),
+                event.getAxisValue(MotionEvent.AXIS_Y));
+        sendStick("right_x", "right_y", event.getAxisValue(axes.rightX),
+                event.getAxisValue(axes.rightY));
         float left = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
                 event.getAxisValue(MotionEvent.AXIS_BRAKE));
         float right = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER),

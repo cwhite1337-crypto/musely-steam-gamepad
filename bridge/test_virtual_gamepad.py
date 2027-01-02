@@ -74,6 +74,40 @@ class VirtualGamepadTests(unittest.TestCase):
         self.assertFalse(pad.available)
 
 
+class RumbleTrackerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.now = 100.0
+        from virtual_gamepad import RumbleTracker
+        self.tracker = RumbleTracker(lambda: self.now)
+
+    def test_plays_until_the_effect_length_runs_out(self) -> None:
+        self.tracker.upload(0, 65535, 0, 500)
+        self.tracker.play(0, 1)
+        strong, weak, remaining = self.tracker.level()
+        self.assertEqual((strong, weak, remaining), (1.0, 0.0, 500))
+        self.now += 0.6
+        self.assertEqual(self.tracker.level(), (0.0, 0.0, 0))
+
+    def test_open_ended_effect_stops_on_request_and_gain_scales_it(self) -> None:
+        self.tracker.upload(1, 0, 32768, 0)
+        self.tracker.set_gain(32768)
+        self.tracker.play(1, 1)
+        strong, weak, remaining = self.tracker.level()
+        self.assertAlmostEqual(weak, 0.25, places=2)
+        self.assertEqual(remaining, 0)
+        self.tracker.play(1, 0)
+        self.assertEqual(self.tracker.level(), (0.0, 0.0, 0))
+
+    def test_strongest_of_overlapping_effects_wins(self) -> None:
+        self.tracker.upload(0, 10000, 0, 0)
+        self.tracker.upload(1, 40000, 20000, 0)
+        self.tracker.play(0, 1)
+        self.tracker.play(1, 1)
+        strong, weak, _ = self.tracker.level()
+        self.assertAlmostEqual(strong, 40000 / 65535)
+        self.assertAlmostEqual(weak, 20000 / 65535)
+
+
 class VirtualMouseTests(unittest.TestCase):
     def setUp(self):
         self.device = FakeDevice()

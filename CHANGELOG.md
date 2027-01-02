@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Game rumble: games' force-feedback now reaches the phone (encrypted bridge-to-phone channel, Options > Game rumble). The virtual pad supports force feedback.
+- Virtual controller now identifies as an Xbox Series X|S controller (was Xbox 360) on Linux.
+- Fixed the Steam tile/hotkeys not working on Wayland hosts (they now use the virtual keyboard first).
+- Fixed mushy sticks: the dead zone was applied twice and per axis; it is now applied once, radially (default 4%).
+- Fixed exiting gameplay mode dropping back to the pairing screen.
+- Fixed in-app updates leaving a second tray icon/bridge running.
 - Hand-drawn Witcher theme icons.
 - Gameplay screen: new GYRO on/off tile (saved, and kept in sync with the footer pill and Options), plus a Steam Controller-style layout: a large centred STEAM button on top, the other keys in a compact grid, and a slimmer header with a small EXIT button.
 - Settings > About: a link for game developers to submit map data to the [musely-map-packs](https://github.com/cwhite1337-crypto/musely-map-packs) repo.
