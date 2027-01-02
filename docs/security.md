@@ -4,7 +4,7 @@ Musely controls a computer from a phone. That is powerful, so this page says
 plainly what it does, what protects it, and where it is weak. It is written for
 people deciding whether to run it, and for anyone willing to review it.
 
-**Status: 0.x pre-release. It has not had an independent security review.**
+**Status: v0.2.6 pre-release. It has not had an independent security review.**
 If you have security experience, please read [the bridge code](../bridge) and
 open an issue. That would help more than anything else right now.
 

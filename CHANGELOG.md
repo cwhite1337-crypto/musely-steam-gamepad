@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6
 
 - Game rumble: games' force-feedback now reaches the phone (encrypted bridge-to-phone channel, Options > Game rumble). The virtual pad supports force feedback.
 - Virtual controller now identifies as an Xbox Series X|S controller (was Xbox 360) on Linux.

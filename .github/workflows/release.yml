@@ -170,7 +170,7 @@ jobs:
           prerelease: true
           generate_release_notes: true
           body: |
-            **Pre-release for testing.** Musely is 0.x software, so expect rough edges. Please read [Security](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/security.md) before using it on a network you do not trust. New here? Start with the [Quickstart](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/quickstart.md).
+            **Pre-release for testing.** Musely is pre-release software, so expect rough edges. Please read [Security](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/security.md) before using it on a network you do not trust. New here? Start with the [Quickstart](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/quickstart.md).
 
             You need **two downloads**: the app for your phone and the bridge for your Steam PC. Pick one from each list.
 

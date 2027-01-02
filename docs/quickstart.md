@@ -3,7 +3,7 @@
 Five minutes, one Wi-Fi network, no accounts. By the end your phone will be a
 second screen for Steam and a Wi-Fi controller for your PC.
 
-> Musely is a **0.x pre-release**. It works on the hardware listed in
+> Musely is a **v0.2.6 pre-release**. It works on the hardware listed in
 > [Tested on](../README.md#tested-on), and it needs more testing everywhere
 > else. Please read [security.md](security.md) once before you start.
 
